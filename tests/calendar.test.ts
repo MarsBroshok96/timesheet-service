@@ -69,26 +69,32 @@ describe("доменные функции норм (задача #2, ST-03)", ()
     expect(normHoursFor(asNormDay(shortened), 0.5)).toBe(3.5);
   });
 
+  it("сравнение списанных часов с нормой", () => {
+    expect(compareWithNorm(8, 4)).toBe("LESS");
+    expect(compareWithNorm(8, 8)).toBe("EQUAL");
+    expect(compareWithNorm(8, 10)).toBe("GREATER");
+  });
+
   it("сравнение списанных часов с нормой: меньше / равно / больше", () => {
     expect(compareWithNorm(8, 4)).toBe("LESS");
     expect(compareWithNorm(8, 8)).toBe("EQUAL");
     expect(compareWithNorm(8, 10)).toBe("GREATER");
   });
 
-  it("валидация по календарю на данных справочника", () => {
+  it("валидация по календарю на данных справочника (ставка — доля)", () => {
     const workday = asNormDay(byDate("2026-02-09"));
-    expect(validateEntry({ day: workday, ratePerHour: 800, type: "HOURS", hours: 800 })).toEqual({
+    expect(validateEntry({ day: workday, rate: 1, type: "HOURS", hours: 4 })).toEqual({
       code: "DEVIATION",
-      expected: 800 * 8,
-      actual: 800,
+      expected: 8,
+      actual: 4,
     });
-    expect(validateEntry({ day: workday, ratePerHour: 800, type: "HOURS", hours: 800 * 8 })).toBeNull();
+    expect(validateEntry({ day: workday, rate: 1, type: "HOURS", hours: 8 })).toBeNull();
     const sat = asNormDay(byDate("2026-02-07"));
-    expect(validateEntry({ day: sat, ratePerHour: 800, type: "OVERTIME", hours: 800 })).toEqual({
+    expect(validateEntry({ day: sat, rate: 1, type: "OVERTIME", hours: 8 })).toEqual({
       code: "OVERTIME_ON_NONWORKING_WITHOUT_COMMENT",
     });
     expect(
-      validateEntry({ day: sat, ratePerHour: 800, type: "OVERTIME", hours: 800, comment: "смена" }),
+      validateEntry({ day: sat, rate: 1, type: "OVERTIME", hours: 8, comment: "смена" }),
     ).toBeNull();
   });
 });
