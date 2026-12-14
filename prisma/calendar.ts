@@ -1,13 +1,24 @@
-// Генерация производственного календаря РФ для сида.
-// Источник isdayoff.ru с хоста разработки недоступен (интернета нет),
-// поэтому календарь генерируется по правилу: выходные суббота/воскресенье,
-// праздники — фиксированный список нерабочих дней по ТК РФ.
-// Задача #2 (производственный календарь) сверяет его с постановлением
-// и фиксирует данные в репозитории как справочник.
+// Производственный календарь РФ — данные-справочник.
+// Источник: isdayoff.ru (открытый API), загружено 14.12.2026 скриптом
+// scripts/fetch-calendar.sh (URL и параметры запроса — в комментарии скрипта)
+// в prisma/data/calendar-ru-2025-2027.json.
+// Цифра дня: 0 — рабочий, 1 — выходной или праздничный, 2 — сокращённый.
+//
+// Классификация нерабочих дней на HOLIDAY / WEEKEND: API не различает
+// праздник и выходной, поэтому праздничными считаются дни из списка
+// ст. 112 ТК РФ, прочие нерабочие — WEEKEND. Норма: рабочий 8 ч,
+// сокращённый 7 ч, нерабочий 0.
 
+import calendarData from "./data/calendar-ru-2025-2027.json";
 import type { CalendarDayKind } from "../src/domain/constants";
 
-/** Нерабочие праздничные дни по ст. 112 ТК РФ (месяц, день). */
+export interface CalendarRecord {
+  date: Date; // 00:00 UTC
+  kind: CalendarDayKind;
+  normHours: number;
+}
+
+/** Нерабочие праздничные дни по ст. 112 ТК РФ (месяц-день). */
 const HOLIDAYS: ReadonlySet<string> = new Set([
   "01-01",
   "01-02",
@@ -28,36 +39,39 @@ const HOLIDAYS: ReadonlySet<string> = new Set([
 const md = (d: Date): string =>
   `${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
 
-export const dayKind = (date: Date): CalendarDayKind => {
-  // Праздник имеет приоритет над выходным: суббота/воскресенье,
-  // совпавшее с праздником, — праздничный день.
-  if (HOLIDAYS.has(md(date))) return "HOLIDAY";
-  const dow = date.getUTCDay(); // 0 вс … 6 сб
-  if (dow === 0 || dow === 6) return "WEEKEND";
-  return "WORKDAY";
-};
+interface RawYear {
+  year: number;
+  days: string;
+}
 
-/** Норма часов: рабочий день 8 ч, предпраздничный сокращён 7 ч. */
-export const dayNorm = (date: Date): { kind: CalendarDayKind; normHours: number } => {
-  const kind = dayKind(date);
-  if (kind === "WEEKEND" || kind === "HOLIDAY") return { kind, normHours: 0 };
-  // Предпраздничный рабочий день — сокращён на 1 час (ст. 95 ТК РФ).
-  const next = new Date(date.getTime() + 24 * 3600 * 1000);
-  const shortened = HOLIDAYS.has(md(next)) && next.getUTCDay() !== 0 && next.getUTCDay() !== 6;
-  return shortened
-    ? { kind: "SHORTENED", normHours: 7 }
-    : { kind: "WORKDAY", normHours: 8 };
-};
-
-export const calendarYear = (year: number) => {
-  const days: { date: Date; kind: CalendarDayKind; normHours: number }[] = [];
-  for (
-    let d = new Date(Date.UTC(year, 0, 1));
-    d.getUTCFullYear() === year;
-    d = new Date(d.getTime() + 24 * 3600 * 1000)
-  ) {
-    const { kind, normHours } = dayNorm(d);
-    days.push({ date: new Date(Date.UTC(year, d.getUTCMonth(), d.getUTCDate())), kind, normHours });
+const digitToRecord = (date: Date, digit: string): CalendarRecord => {
+  switch (digit) {
+    case "0":
+      return { date, kind: "WORKDAY", normHours: 8 };
+    case "2":
+      return { date, kind: "SHORTENED", normHours: 7 };
+    default: // "1"
+      return {
+        date,
+        kind: HOLIDAYS.has(md(date)) ? "HOLIDAY" : "WEEKEND",
+        normHours: 0,
+      };
   }
-  return days;
 };
+
+const raw = calendarData as RawYear[];
+
+/** Все дни 2025–2027 годов из справочника. */
+export const calendarRecords = (): CalendarRecord[] =>
+  raw.flatMap(({ year, days }) =>
+    days
+      .split("")
+      .map((digit, i) =>
+        digitToRecord(
+          new Date(Date.UTC(year, 0, i + 1)), // i-й день года с 1 января
+          digit,
+        ),
+      ),
+  );
+
+export const calendarYears = (): number[] => raw.map((y) => y.year);
