@@ -14,8 +14,8 @@ export const isWorkingDayKind = (kind: CalendarDayKind): boolean =>
   kind === "WORKDAY" || kind === "SHORTENED";
 
 /** Норма часов списания за день: часовая ставка × норма дня. */
-export const normHoursFor = (day: NormDay, ratePerHour: number): number =>
-  day.normHours * ratePerHour;
+export const normHoursFor = (day: NormDay, rate: number): number =>
+  day.normHours * rate;
 
 /** Сравнение списанных часов с нормой: меньше / равно / больше. */
 export type HoursCompare = "LESS" | "EQUAL" | "GREATER";
@@ -38,7 +38,7 @@ export type ValidationIssue =
 
 export const validateEntry = (input: {
   day: NormDay;
-  ratePerHour: number;
+  rate: number;
   type: "HOURS" | "OVERTIME";
   hours: number;
   comment?: string | null;
@@ -53,7 +53,7 @@ export const validateEntry = (input: {
     return null;
   }
 
-  const expected = normHoursFor(input.day, input.ratePerHour);
+  const expected = normHoursFor(input.day, input.rate);
   if (input.hours !== expected) {
     return { code: "DEVIATION", expected, actual: input.hours };
   }
