@@ -201,7 +201,7 @@ export function CabinetTimesheet({
               min={0}
               max={24}
               step={0.5}
-              value={drafts[key] ?? (cell?.type === "HOURS" ? cell.hours : null)}
+              value={key in drafts ? drafts[key] : cell?.type === "HOURS" ? cell.hours : null}
               disabled={locked || pending}
               onChange={(v) => setDraft(key, v)}
               onBlur={() => {
