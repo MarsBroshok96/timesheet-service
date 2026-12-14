@@ -1,10 +1,12 @@
 // Сид демонстрационных данных (US-30-7): администратор, РП, сотрудники,
-// проекты, календарь на текущий год, несколько недель списаний.
+// проекты, производственный календарь 2025–2027 из справочника
+// (prisma/data/calendar-ru-2025-2027.json, источник isdayoff.ru),
+// несколько недель списаний.
 // Повторный запуск не создаёт дубли: все записи — upsert по естественному ключу.
 
 import { PrismaClient } from "@prisma/client";
 import { scryptSync, randomBytes } from "node:crypto";
-import { calendarYear } from "./calendar";
+import { seedCalendar } from "./seed-calendar";
 
 const prisma = new PrismaClient();
 
@@ -35,7 +37,10 @@ async function main() {
     { login: "sidorova", fullName: "Сидорова Мария Сергеевна", position: "Тестировщик", role: "EMPLOYEE", type: "Договор ГПХ", rate: 700, salary: 140000 },
   ];
   for (const p of people) {
-    const user = await prisma.user.findUnique({ where: { login: p.login }, include: { employee: true } });
+    const user = await prisma.user.findUnique({
+      where: { login: p.login },
+      include: { employee: true },
+    });
     const employee =
       user?.employee ??
       (await prisma.employee.create({ data: { fullName: p.fullName, position: p.position } }));
@@ -82,6 +87,7 @@ async function main() {
   const projByName = Object.fromEntries(
     (await prisma.project.findMany()).map((x) => [x.name, x.id]),
   );
+  const devProjectId = projByName["Ультиматек: основная разработка"];
 
   // --- Участие с ролью и сроком (история) ---
   const byLogin = async (login: string) =>
@@ -91,9 +97,13 @@ async function main() {
   const tester = await byLogin("sidorova");
   if (pm && dev && tester) {
     const participation = [
-      { employeeId: pm.id, projectId: projByName["Ультиматек: основная разработка"], roleInProject: "РП" },
-      { employeeId: dev.id, projectId: projByName["Ультиматек: основная разработка"], roleInProject: "Разработчик" },
-      { employeeId: tester.id, projectId: projByName["Ультиматек: сопровождение"], roleInProject: "Тестировщик" },
+      { employeeId: pm.id, projectId: devProjectId, roleInProject: "РП" },
+      { employeeId: dev.id, projectId: devProjectId, roleInProject: "Разработчик" },
+      {
+        employeeId: tester.id,
+        projectId: projByName["Ультиматек: сопровождение"],
+        roleInProject: "Тестировщик",
+      },
     ];
     for (const x of participation) {
       await prisma.projectParticipation.upsert({
@@ -115,11 +125,13 @@ async function main() {
     monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
     for (let i = 0; i < 5; i++) {
       const date = new Date(monday.getTime() + i * 24 * 3600 * 1000);
+      const day = await prisma.calendarDay.findUnique({ where: { date } });
+      if (!day || day.kind === "WEEKEND" || day.kind === "HOLIDAY") continue;
       await prisma.timeEntry.upsert({
         where: {
           employeeId_projectId_date_type: {
             employeeId: dev.id,
-            projectId: projByName["Ультиматек: основная разработка"],
+            projectId: devProjectId,
             date,
             type: "HOURS",
           },
@@ -127,28 +139,21 @@ async function main() {
         update: {},
         create: {
           employeeId: dev.id,
-          projectId: projByName["Ультиматек: основная разработка"],
+          projectId: devProjectId,
           date,
           type: "HOURS",
-          hours: 8,
+          hours: day.normHours * 800, // норма дня × ставка (демо)
           status: "DRAFT",
         },
       });
     }
   }
 
-  // --- Производственный календарь на текущий год ---
-  const days = calendarYear(year);
-  for (const d of days) {
-    await prisma.calendarDay.upsert({
-      where: { date: d.date },
-      update: { kind: d.kind, normHours: d.normHours },
-      create: d,
-    });
-  }
+  // --- Производственный календарь 2025–2027 из справочника ---
+  const calendarDays = await seedCalendar(prisma);
 
   console.log(
-    `Сид: сотрудники=${people.length}, проекты=${projects.length}, календарь ${year}=${days.length} дней.`,
+    `Сид: сотрудники=${people.length}, проекты=${projects.length}, календарь=${calendarDays} дней (2025–2027).`,
   );
 }
 
