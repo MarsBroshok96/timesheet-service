@@ -75,5 +75,7 @@ export const sessionCookieOptions = () => ({
   sameSite: "lax" as const,
   path: "/",
   maxAge: SESSION_TTL_SEC,
-  secure: process.env.NODE_ENV === "production",
+  // Secure только по явной настройке (https-контур): в http-запусках
+  // браузер cookie с Secure не сохраняет и сессия теряется.
+  secure: process.env.SESSION_COOKIE_SECURE === "true",
 });
