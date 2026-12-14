@@ -57,6 +57,19 @@ export const serializeUser = (user: {
     : null,
 });
 
+/** Вход разрешён, если сотрудник работает сейчас или принят в будущем (Д6). */
+const employmentAllowsLogin = (
+  periods: { validFrom: Date; validTo: Date | null }[],
+  now: Date,
+): boolean =>
+  periods.some(
+    (p) =>
+      // работает сейчас
+      (p.validFrom <= now && (p.validTo === null || now <= p.validTo)) ||
+      // или принят в будущем (период ещё не начался и не закрыт в прошлом)
+      (p.validFrom > now && (p.validTo === null || now <= p.validTo)),
+  );
+
 // ---------- Вход (уволенный не входит) ----------
 
 export const login = async (
@@ -82,13 +95,9 @@ export const login = async (
 
   const emp = user.employee;
   if (emp && !emp.active) return null; // уволенный не входит
-  // Увольнение: закрытый период работы (validTo) — тоже отказ.
-  if (emp) {
-    const working = emp.employmentPeriods.some(
-      (p) => p.validFrom <= now && (p.validTo === null || now <= p.validTo),
-    );
-    if (!working) return null;
-  }
+  // Д6: работает сейчас ИЛИ принят в будущем (дни до приёма закрыты для ввода,
+  // но войти можно). Уволенный (период закрылся в прошлом) — отказ.
+  if (emp && !employmentAllowsLogin(emp.employmentPeriods, now)) return null;
 
   return serializeUser(user);
 };
@@ -122,11 +131,8 @@ export const currentUser = async (
   });
   if (!user) return null;
   if (user.employee && !user.employee.active) return null;
-  if (user.employee) {
-    const working = user.employee.employmentPeriods.some(
-      (p) => p.validFrom <= now && (p.validTo === null || now <= p.validTo),
-    );
-    if (!working) return null;
+  if (user.employee && !employmentAllowsLogin(user.employee.employmentPeriods, now)) {
+    return null;
   }
   return {
     id: user.id,

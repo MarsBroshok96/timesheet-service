@@ -149,6 +149,7 @@ export function EmployeesTable({
             position: v.position,
             employmentTypeId: v.employmentTypeId,
             employmentFrom: v.employmentFrom ? v.employmentFrom.toDate() : undefined,
+            password: v.password && v.password.length > 0 ? v.password : undefined,
           });
           if (await check(r)) setEditing(null);
         }}
@@ -175,6 +176,13 @@ export function EmployeesTable({
           </Form.Item>
           <Form.Item name="employmentTypeId" label="Тип трудоустройства">
             <Select options={types.map((t) => ({ value: t.id, label: t.title }))} />
+          </Form.Item>
+          <Form.Item
+            name="password"
+            label="Новый пароль"
+            extra="Заполните, чтобы сменить пароль сотрудника"
+          >
+            <Input.Password />
           </Form.Item>
           <Form.Item
             name="employmentFrom"

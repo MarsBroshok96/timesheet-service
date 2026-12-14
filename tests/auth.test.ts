@@ -271,6 +271,46 @@ describe("сценарий входа целиком (задача #9, дефе�
   });
 });
 
+describe("Д6: сотрудник с датой приёма в будущем", () => {
+  it("входит, дни до приёма закрыты; пароль меняется через обновление сотрудника", async () => {
+    // Сотрудник, принятый в будущем (с 01.01.2027).
+    const created = await createEmployee(db, {
+      fullName: "Будущий Борис Богданович",
+      position: "Стажёр",
+      login: "budushchiy",
+      password: "demo",
+      employmentTypeId: 1,
+      hiredAt: D("2027-01-01"),
+    });
+    expect(created).toEqual({ ok: true });
+
+    // Вход работает (пока не принят), профиль доступен.
+    const user = await login(db, "budushchiy", "demo");
+    expect(user).not.toBeNull();
+
+    // Сессия валидна.
+    const current = await currentUser(db, signSession(user!.id, user!.role));
+    expect(current?.login).toBe("budushchiy");
+
+    // Дни до приёма закрыты для ввода: 2026-12-14 — рабочий, но вне периода.
+    const sheet = await (await import("../src/server/timesheet-service")).timesheetWeek(
+      dbFlow,
+      user!.employee!.id,
+      D("2026-12-14"),
+    );
+    expect(sheet.days.every((d) => d.editable === false)).toBe(true);
+
+    // Смена пароля через updateEmployee.
+    const upd = await updateEmployee(db, {
+      employeeId: user!.employee!.id,
+      password: "new-secret",
+    });
+    expect(upd).toEqual({ ok: true });
+    expect(await login(db, "budushchiy", "demo")).toBeNull(); // старый не работает
+    expect(await login(db, "budushchiy", "new-secret")).not.toBeNull();
+  });
+});
+
 process.on("exit", () => {
   void db.$disconnect();
   void dbFlow.$disconnect();

@@ -54,10 +54,21 @@ export const updateEmployee = async (
     /** Смена типа трудоустройства: с какой даты действует новый тип. */
     employmentTypeId?: number;
     employmentFrom?: Date;
+    /** Новый пароль (Д6): пусто — не менять. */
+    password?: string;
   },
 ): Promise<ActionResult> => {
   const employee = await db.employee.findUnique({ where: { id: input.employeeId } });
   if (!employee) return { ok: false, error: "Сотрудник не найден" };
+  if (input.password !== undefined && input.password.length < 1) {
+    return { ok: false, error: "Пароль не может быть пустым" };
+  }
+  if (input.password) {
+    await db.user.updateMany({
+      where: { employeeId: employee.id },
+      data: { passwordHash: hashPassword(input.password) },
+    });
+  }
 
   await db.employee.update({
     where: { id: employee.id },
