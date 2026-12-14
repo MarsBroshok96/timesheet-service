@@ -31,6 +31,10 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
           { key: "/admin/projects", label: "Проекты" },
           { key: "/admin/rates", label: "Ставки и зарплаты" },
           { key: "/admin/calendar", label: "Календарь" },
+          // Приёмка п.2: админу доступны экраны РП и выгрузка из меню.
+          { key: "/pm/team", label: "Табель команды" },
+          { key: "/pm/summary", label: "Сводная" },
+          { key: "/admin/export", label: "Выгрузка в Excel" },
         ]
       : managesProjects
         ? [
