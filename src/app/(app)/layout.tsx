@@ -7,15 +7,37 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/server/db";
 import { currentUser } from "@/server/auth";
 import { AppShell } from "@/components/app-shell";
-import { SESSION_COOKIE } from "@/server/session";
+import { SESSION_COOKIE } from "@/server/session-types";
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const user = await currentUser(prisma, cookies().get(SESSION_COOKIE)?.value);
   if (!user) redirect("/login");
 
-  // Разные меню: администратору — справочник, сотруднику — личный кабинет.
+  // Разные меню по ролям (ST-04): администратору — панель, РП — «Мои проекты»,
+  // сотруднику — личный кабинет.
+  const now = new Date();
+  let managesProjects = false;
+  if (user.role !== "SYSTEM_ADMIN" && user.employeeId !== null) {
+    const parts = await prisma.projectParticipation.findMany({
+      where: { employeeId: user.employeeId, roleInProject: "РП" },
+    });
+    managesProjects = parts.some((p) => p.validFrom <= now && (p.validTo === null || now <= p.validTo));
+  }
+
   const items =
-    user.role === "SYSTEM_ADMIN" ? [{ key: "/admin/employees", label: "Сотрудники" }] : [];
+    user.role === "SYSTEM_ADMIN"
+      ? [
+          { key: "/admin/employees", label: "Сотрудники" },
+          { key: "/admin/projects", label: "Проекты" },
+          { key: "/admin/rates", label: "Ставки и зарплаты" },
+          { key: "/admin/calendar", label: "Календарь" },
+        ]
+      : managesProjects
+        ? [
+            { key: "/cabinet", label: "Личный кабинет" },
+            { key: "/pm", label: "Мои проекты" },
+          ]
+        : [{ key: "/cabinet", label: "Личный кабинет" }];
 
   return (
     <AppShell login={user.login} items={items}>

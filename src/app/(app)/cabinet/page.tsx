@@ -5,7 +5,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/server/db";
 import { currentUser, isAdmin, serializeUser } from "@/server/auth";
-import { SESSION_COOKIE } from "@/server/session";
+import { SESSION_COOKIE } from "@/server/session-types";
+import { projectsForEmployee } from "@/server/admin-service";
 import { CabinetView } from "@/components/cabinet-view";
 
 export default async function CabinetPage() {
@@ -15,12 +16,20 @@ export default async function CabinetPage() {
 
   const full = await prisma.user.findUnique({ where: { id: user.id }, include: { employee: true } });
   const pub = full ? serializeUser(full) : null;
+  // Проекты на дату: тех. проекты + рабочие внутри срока назначения.
+  const projects = await projectsForEmployee(prisma, user.employeeId);
 
   return (
     <CabinetView
       fullName={pub?.employee?.fullName ?? "—"}
       position={pub?.employee?.position ?? "—"}
       login={user.login}
+      projects={projects.map((p) => ({
+        key: p.id,
+        name: p.name,
+        role: p.role ?? "—",
+        isTechnical: p.isTechnical,
+      }))}
     />
   );
 }
