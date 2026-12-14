@@ -118,6 +118,14 @@ export const dismissEmployee = async (
   });
   if (!employee) return { ok: false, error: "Сотрудник не найден" };
 
+  // Ревью п.6: дата увольнения не может быть раньше даты приёма.
+  const earliestHire = employee.employmentPeriods
+    .map((p) => p.validFrom)
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+  if (earliestHire && input.dismissedAt < earliestHire) {
+    return { ok: false, error: "Дата увольнения не может быть раньше даты приёма" };
+  }
+
   const current = employee.employmentPeriods
     .filter((p) => p.validTo === null || input.dismissedAt <= p.validTo)
     .sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())
