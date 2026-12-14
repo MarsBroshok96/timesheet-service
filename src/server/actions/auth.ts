@@ -16,7 +16,11 @@ export async function loginAction(formData: FormData) {
   const user = await login(prisma, loginName, password);
   if (!user) return { error: "Неверный логин или пароль" };
 
-  cookies().set(SESSION_COOKIE, signSession(user.id), sessionCookieOptions());
+  cookies().set(
+    SESSION_COOKIE,
+    signSession(user.id, user.role),
+    sessionCookieOptions(),
+  );
   // Переход — на клиенте (useActionState из React 19 здесь недоступен).
   return { role: user.role };
 }

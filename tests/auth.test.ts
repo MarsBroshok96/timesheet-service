@@ -5,6 +5,7 @@ import { existsSync, rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { signSession, verifySession, SESSION_COOKIE } from "../src/server/session";
+import { verifySessionEdge, DENIED_STATUS } from "../src/server/session-edge";
 import { hashPassword, verifyPassword } from "../src/server/auth";
 import {
   createEmployee,
@@ -44,6 +45,24 @@ describe("сессия (подписанная httpOnly-кука)", () => {
 
   it("имя куки и опции: httpOnly", () => {
     expect(SESSION_COOKIE).toBe("spisanie_session");
+  });
+
+  it("роль вшита в подпись; edge-верификатор читает ту же подпись (403 на /admin в middleware)", async () => {
+    const admin = signSession(1, "SYSTEM_ADMIN");
+    const employee = signSession(3, "EMPLOYEE");
+    expect(verifySession(admin)?.role).toBe("SYSTEM_ADMIN");
+    expect((await verifySessionEdge(admin))?.role).toBe("SYSTEM_ADMIN");
+    expect((await verifySessionEdge(employee))?.role).toBe("EMPLOYEE");
+    // Подделка роли в payload (подпись от чужой роли) — подпись не сходится.
+    const [data, mac] = admin.split(".");
+    const forgedJson = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
+    forgedJson.role = "EMPLOYEE";
+    const forged = `${Buffer.from(JSON.stringify(forgedJson)).toString("base64url")}.${mac}`;
+    expect(await verifySessionEdge(forged)).toBeNull();
+    expect(verifySession(forged)).toBeNull();
+    expect(await verifySessionEdge(undefined)).toBeNull();
+    // Код отказа зоны администратора.
+    expect(DENIED_STATUS).toBe(403);
   });
 });
 

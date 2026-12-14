@@ -1,17 +1,15 @@
 // ST-01: сессия — подписанная кука (HMAC-SHA256), httpOnly.
-// Формат: base64url(payload) + "." + base64url(hmac). Payload: {uid, exp}.
+// Формат: base64url(payload) + "." + base64url(hmac).
+// Payload: {uid, role, exp} — роль вшита в подпись, middleware её читает
+// без базы (403 на /admin/* до рендера).
 // Секрет — SESSION_SECRET (обязателен в проде; в dev — фиксированный
 // небезопасный секрет с предупреждением, чтобы сборка не падала молча).
 
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { SESSION_COOKIE, type SessionPayload, type SessionRole } from "./session-types";
 
-export const SESSION_COOKIE = "spisanie_session";
+export { SESSION_COOKIE, type SessionPayload, type SessionRole };
 const SESSION_TTL_SEC = 60 * 60 * 24 * 7; // неделя
-
-export interface SessionPayload {
-  uid: number;
-  exp: number; // unix-секунды
-}
 
 const DEV_SECRET = "insecure-dev-secret-НЕ-ДЛЯ-ПРОДА";
 
@@ -28,9 +26,14 @@ const b64url = (buf: Buffer): string => buf.toString("base64url");
 const signData = (data: string): string =>
   b64url(createHmac("sha256", sessionSecret()).update(data).digest());
 
-export const signSession = (userId: number, now: Date = new Date()): string => {
+export const signSession = (
+  userId: number,
+  role: SessionRole = "EMPLOYEE",
+  now: Date = new Date(),
+): string => {
   const payload: SessionPayload = {
     uid: userId,
+    role,
     exp: Math.floor(now.getTime() / 1000) + SESSION_TTL_SEC,
   };
   const data = b64url(Buffer.from(JSON.stringify(payload)));
@@ -52,9 +55,14 @@ export const verifySession = (
   if (macBuf.length !== expectedBuf.length || !timingSafeEqual(macBuf, expectedBuf)) {
     return null;
   }
+  return decodePayload(data, now);
+};
+
+export const decodePayload = (data: string, now: Date): SessionPayload | null => {
   try {
     const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as SessionPayload;
     if (typeof payload.uid !== "number" || typeof payload.exp !== "number") return null;
+    if (payload.role !== "SYSTEM_ADMIN" && payload.role !== "EMPLOYEE") return null;
     if (payload.exp * 1000 <= now.getTime()) return null;
     return payload;
   } catch {
