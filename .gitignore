@@ -1,0 +1,28 @@
+# Агентская инфраструктура платформы — вне репозитория приложения
+.claude/
+.mcp.json
+history/
+memory/
+uploads/
+
+# Зависимости и сборка
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# База данных (SQLite)
+prisma/db/
+*.db
+*.db-journal
+
+# Секреты и локальное окружение
+.env
+.env.*
+!.env.example
+
+# Прочее
+*.log
+.DS_Store
