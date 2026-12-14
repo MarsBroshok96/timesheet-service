@@ -121,12 +121,6 @@ export interface SessionUser {
   employeeId: number | null;
 }
 
-export const sessionUserFrom = (rawCookie: string | undefined): SessionUser | null => {
-  const payload = verifySession(rawCookie);
-  if (!payload) return null;
-  return { id: payload.uid, login: "", role: "EMPLOYEE", employeeId: null };
-};
-
 /** Пользователь сессии из БД (сессия валидна, пока запись существует и не уволена). */
 export const currentUser = async (
   db: PrismaClient,

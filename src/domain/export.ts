@@ -29,7 +29,7 @@ export interface ExportMonthInput {
   employees: ExportEmployee[];
   projects: ExportProject[];
   entries: ExportEntry[]; // списания за месяц
-  /** Ставка (руб/ч) сотрудника на дату. */
+  /** Ставка (доля ставки) сотрудника на дату. */
   rateOn: (employeeId: number, date: Date) => number | null;
   /** Роль сотрудника в проекте на дату. */
   roleOn: (employeeId: number, projectId: number, date: Date) => string | null;

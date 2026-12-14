@@ -8,6 +8,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/server/db";
 import { currentUser, isAdmin } from "@/server/auth";
+import { SESSION_COOKIE } from "@/server/session-types";
 import {
   createEmployee as serviceCreate,
   dismissEmployee as serviceDismiss,
@@ -16,7 +17,7 @@ import {
 } from "@/server/employee-service";
 
 const guardAdmin = async (): Promise<ActionResult> => {
-  const user = await currentUser(prisma, cookies().get("spisanie_session")?.value);
+  const user = await currentUser(prisma, cookies().get(SESSION_COOKIE)?.value);
   if (!isAdmin(user)) return { ok: false, error: "Доступ только администратору" };
   return { ok: true };
 };

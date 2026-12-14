@@ -31,5 +31,5 @@ COPY --from=builder /app/prisma/migrations ./prisma/migrations
 COPY --from=builder /app/prisma/calendar.ts ./prisma/calendar.ts
 COPY --from=builder /app/prisma/seed.ts ./prisma/seed.ts
 
-# Миграции — до старта сервера; сид демо-данных идемпотентен.
+# Миграции — до старта сервера. Сид (npm run db:seed) запускается отдельно, не при старте.
 CMD ["sh", "-c", "npx prisma migrate deploy && npm run start"]

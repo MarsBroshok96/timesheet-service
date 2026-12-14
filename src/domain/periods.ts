@@ -23,7 +23,7 @@ export const valueOnDate = <T>(periods: Period<T>[], date: Date): T | null => {
   return acting.reduce((latest, p) => (p.validFrom > latest.validFrom ? p : latest)).value;
 };
 
-/** Ставка сотрудника на дату (руб/ч), null — не задана на эту дату. */
+/** Ставка сотрудника на дату (доля ставки: 1 — полная), null — не задана. */
 export const rateOnDate = (periods: Period<number>[], date: Date): number | null =>
   valueOnDate(periods, date);
 
