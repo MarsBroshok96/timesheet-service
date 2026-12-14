@@ -1,35 +1,46 @@
-// Личный кабинет сотрудника (US-30-1). Табель и ввод часов — задача #6,
-// здесь карточка сотрудника — без ставки и зарплаты (фильтрация полей).
+// Задача #6: личный кабинет = недельный табель. Выбор недели (?week=YYYY-MM-DD),
+// свои и тех. проекты, суммы за день и неделю, массовый ввод, предупреждения.
 
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/server/db";
-import { currentUser, isAdmin, serializeUser } from "@/server/auth";
+import { currentUser, isAdmin } from "@/server/auth";
 import { SESSION_COOKIE } from "@/server/session-types";
-import { projectsForEmployee } from "@/server/admin-service";
-import { CabinetView } from "@/components/cabinet-view";
+import { mondayOf, timesheetWeek } from "@/server/timesheet-service";
+import { CabinetTimesheet } from "@/components/cabinet-timesheet";
 
-export default async function CabinetPage() {
+export default async function CabinetPage({
+  searchParams,
+}: {
+  searchParams: { week?: string };
+}) {
   const user = await currentUser(prisma, cookies().get(SESSION_COOKIE)?.value);
   if (!user) redirect("/login");
   if (isAdmin(user)) redirect("/admin/employees");
 
-  const full = await prisma.user.findUnique({ where: { id: user.id }, include: { employee: true } });
-  const pub = full ? serializeUser(full) : null;
-  // Проекты на дату: тех. проекты + рабочие внутри срока назначения.
-  const projects = await projectsForEmployee(prisma, user.employeeId);
+  const base = searchParams.week ? new Date(`${searchParams.week}T00:00:00Z`) : new Date();
+  const monday = mondayOf(base);
+
+  const sheet = await timesheetWeek(prisma, user.employeeId, monday);
 
   return (
-    <CabinetView
-      fullName={pub?.employee?.fullName ?? "—"}
-      position={pub?.employee?.position ?? "—"}
-      login={user.login}
-      projects={projects.map((p) => ({
-        key: p.id,
-        name: p.name,
-        role: p.role ?? "—",
-        isTechnical: p.isTechnical,
+    <CabinetTimesheet
+      monday={monday.toISOString().slice(0, 10)}
+      days={sheet.days}
+      rows={sheet.rows.map((r) => ({
+        projectId: r.projectId,
+        name: r.name,
+        isTechnical: r.isTechnical,
+        cells: Object.fromEntries(
+          Object.entries(r.cells).map(([d, c]) => [
+            d,
+            c ? { hours: c.hours, type: c.type, status: c.status, comment: c.comment } : null,
+          ]),
+        ),
+        weekTotal: r.weekTotal,
       }))}
+      dayTotals={sheet.dayTotals}
+      weekGrandTotal={sheet.weekGrandTotal}
     />
   );
 }
