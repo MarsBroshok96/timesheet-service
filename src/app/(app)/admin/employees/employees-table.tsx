@@ -76,7 +76,14 @@ export function EmployeesTable({
             title: "Действия",
             render: (_v, r: EmployeeRow) => (
               <>
-                <Button size="small" onClick={() => setEditing(r)} disabled={!r.active}>
+                <Button
+                  size="small"
+                  onClick={() => {
+                    editForm.resetFields(); // иначе поля хранят значения прошлого сотрудника
+                    setEditing(r);
+                  }}
+                  disabled={!r.active}
+                >
                   Изменить
                 </Button>{" "}
                 <Button
