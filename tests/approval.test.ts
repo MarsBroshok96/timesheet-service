@@ -221,6 +221,23 @@ describe("ST-03: согласование и возврат", () => {
   });
 });
 
+describe("ревью п.3: причина возврата очищается при повторной отправке", () => {
+  it("возврат с причиной → повторная отправка одной записи → returnedReason пуст", async () => {
+    const entry = await draftEntry(dev.employeeId!, mainProjectId, "2026-11-19"); // свободный день недели 16–22.11
+    await submitEntry(db, dev, entry.id);
+    const admin = { id: 1, login: "admin", role: "SYSTEM_ADMIN" as const, employeeId: 1 };
+    expect((await returnEntry(db, admin, entry.id, "пересчитать")).ok).toBe(true);
+    expect(
+      (await db.timeEntry.findUniqueOrThrow({ where: { id: entry.id } })).returnedReason,
+    ).toBe("пересчитать");
+
+    expect((await submitEntry(db, dev, entry.id)).ok).toBe(true);
+    const resubmitted = await db.timeEntry.findUniqueOrThrow({ where: { id: entry.id } });
+    expect(resubmitted.status).toBe("PENDING");
+    expect(resubmitted.returnedReason).toBeNull(); // причина очищена
+  });
+});
+
 process.on("exit", () => {
   void db.$disconnect();
   for (const suffix of ["", "-journal", "-shm", "-wal"]) {

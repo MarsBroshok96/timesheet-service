@@ -40,7 +40,12 @@ export const submitEntry = async (
     at: new Date(),
   });
   if (!decision) return { ok: false, error: `Из статуса ${entry.status} отправить нельзя` };
-  await db.timeEntry.update({ where: { id: entry.id }, data: { status: decision.status } });
+  // Ревью п.3: причина прошлого возврата очищается и при отправке одной
+  // записи — как в массовой отправке.
+  await db.timeEntry.update({
+    where: { id: entry.id },
+    data: { status: decision.status, returnedReason: null },
+  });
   return { ok: true };
 };
 
