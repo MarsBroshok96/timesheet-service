@@ -11,8 +11,10 @@ import { existsSync, rmSync } from "node:fs";
 import { beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { seedDemo } from "../prisma/seed-demo";
+import { createEmployee, dismissEmployee } from "../src/server/employee-service";
 import {
   addRatePeriod,
+  renameProject,
   archiveProject,
   assignParticipant,
   createProject,
@@ -170,6 +172,38 @@ describe("ST-03/ST-04: ставки и календарь", () => {
     expect((await updateCalendarDay(db, employee, { date, kind: "WORKDAY", normHours: 8 })).ok).toBe(
       false,
     );
+  });
+});
+
+describe("ревью п.5: переименование проекта", () => {
+  it("пустое название и дубль — понятные отказы", async () => {
+    expect((await renameProject(db, admin, { projectId: mainProjectId, name: "   " })).ok).toBe(false);
+    const other = (await db.project.findFirstOrThrow({ where: { name: "Ультиматек: сопровождение" } })).id;
+    const dup = await renameProject(db, admin, { projectId: other, name: "Ультиматек: основная разработка" });
+    expect(dup).toEqual({ ok: false, error: "Проект с таким названием уже существует" });
+    // Уникальное имя для себя же — можно.
+    expect((await renameProject(db, admin, { projectId: other, name: "Ультиматек: сопровождение" })).ok).toBe(true);
+  });
+});
+
+describe("ревью п.6: дата увольнения", () => {
+  it("увольнение раньше приёма — отказ", async () => {
+    const fresh = await createEmployee(db, {
+      fullName: "Проверка Периодов Пятович",
+      position: "Инженер",
+      login: `proverka-${process.pid}`,
+      password: "demo",
+      employmentTypeId: 1,
+      hiredAt: D("2026-06-01"),
+    });
+    expect(fresh).toEqual({ ok: true });
+    const emp = await db.employee.findFirstOrThrow({
+      where: { user: { login: `proverka-${process.pid}` } },
+    });
+    const bad = await dismissEmployee(db, { employeeId: emp.id, dismissedAt: D("2026-05-01") });
+    expect(bad).toEqual({ ok: false, error: "Дата увольнения не может быть раньше даты приёма" });
+    // Корректная дата — работает.
+    expect((await dismissEmployee(db, { employeeId: emp.id, dismissedAt: D("2026-12-26") })).ok).toBe(true);
   });
 });
 

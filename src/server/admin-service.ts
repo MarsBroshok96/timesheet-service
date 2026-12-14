@@ -91,6 +91,12 @@ export const renameProject = async (
 ): Promise<ActionResult> => {
   const guard = ensureAdmin(actor);
   if (!guard.ok) return guard;
+  // Ревью п.5: пустое название и дубль — понятные отказы, не P2002.
+  if (!input.name.trim()) return { ok: false, error: "Название проекта не может быть пустым" };
+  const duplicate = await db.project.findUnique({ where: { name: input.name } });
+  if (duplicate && duplicate.id !== input.projectId) {
+    return { ok: false, error: "Проект с таким названием уже существует" };
+  }
   await db.project.update({ where: { id: input.projectId }, data: { name: input.name } });
   return { ok: true };
 };
