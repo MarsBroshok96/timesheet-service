@@ -67,14 +67,15 @@ model EmployeeEmploymentPeriod {
   @@unique([employeeId, validFrom])
 }
 
-// Часовая ставка сотрудника (видна только администратору).
+// Ставка сотрудника — доля ставки (коэффициент: 1.0 полная, 0.5 неполная),
+// история периодами. Видна только администратору.
 model EmployeeRatePeriod {
-  id          Int      @id @default(autoincrement())
-  employeeId  Int
-  ratePerHour Float
-  validFrom   DateTime
-  validTo     DateTime?
-  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  id         Int      @id @default(autoincrement())
+  employeeId Int
+  rate       Float // доля ставки: норма часов дня × ставка
+  validFrom  DateTime
+  validTo    DateTime?
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
   @@unique([employeeId, validFrom])
 }
