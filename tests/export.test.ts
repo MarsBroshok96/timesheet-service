@@ -199,6 +199,20 @@ describe("ST-01…ST-03, ST-05: структура файла", () => {
   });
 });
 
+describe("ревью п.4: параметры выгрузки", () => {
+  it("нечисловой месяц — отказ с сообщением, не NaN", async () => {
+    const { parseExportParams } = await import("../src/server/export-service");
+    expect(parseExportParams({ month: "abc" })).toEqual({ error: "Некорректный месяц (1–12)" });
+    expect(parseExportParams({ year: "abc" })).toEqual({ error: "Некорректный год" });
+    expect(parseExportParams({ month: "13" })).toEqual({ error: "Некорректный месяц (1–12)" });
+    expect(parseExportParams({ year: "2026", month: "11" })).toEqual({ year: 2026, month: 11 });
+    expect(parseExportParams({})).toEqual({
+      year: new Date().getUTCFullYear(),
+      month: new Date().getUTCMonth() + 1,
+    });
+  });
+});
+
 process.on("exit", () => {
   void db.$disconnect();
   for (const suffix of ["", "-journal", "-shm", "-wal"]) {

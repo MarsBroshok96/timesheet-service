@@ -22,6 +22,25 @@ export interface ExportOptions {
   projectId?: number;
 }
 
+/**
+ * Разбор параметров выгрузки (ревью п.4): нечисловой месяц/год — отказ
+ * с понятным сообщением (400 в route), а не внутренняя ошибка.
+ */
+export const parseExportParams = (params: {
+  year?: string | null;
+  month?: string | null;
+}): { year: number; month: number } | { error: string } => {
+  const year = Number(params.year ?? new Date().getUTCFullYear());
+  const month = Number(params.month ?? new Date().getUTCMonth() + 1);
+  if (!Number.isInteger(year) || year < 1970 || year > 2200) {
+    return { error: "Некорректный год" };
+  }
+  if (!Number.isInteger(month) || month < 1 || month > 12) {
+    return { error: "Некорректный месяц (1–12)" };
+  }
+  return { year, month };
+};
+
 /** Разрешение на выгрузку: админ — все проекты, РП — только свои. */
 export const exportScope = async (
   db: PrismaClient,

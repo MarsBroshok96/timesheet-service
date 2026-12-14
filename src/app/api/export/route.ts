@@ -6,23 +6,25 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/server/db";
 import { currentUser } from "@/server/auth";
 import { SESSION_COOKIE } from "@/server/session-types";
-import { exportMonthXlsx } from "@/server/export-service";
+import { exportMonthXlsx, parseExportParams } from "@/server/export-service";
 
 export async function GET(req: Request) {
   const user = await currentUser(prisma, cookies().get(SESSION_COOKIE)?.value);
   if (!user) return new NextResponse("Войдите в систему", { status: 401 });
 
   const url = new URL(req.url);
-  const year = Number(url.searchParams.get("year") ?? new Date().getUTCFullYear());
-  const month = Number(url.searchParams.get("month") ?? new Date().getUTCMonth() + 1);
   const project = url.searchParams.get("project");
-  if (!Number.isInteger(year) || month < 1 || month > 12) {
-    return new NextResponse("Некорректный месяц", { status: 400 });
+  const parsed = parseExportParams({
+    year: url.searchParams.get("year"),
+    month: url.searchParams.get("month"),
+  });
+  if ("error" in parsed) {
+    return new NextResponse(parsed.error, { status: 400 });
   }
 
   const result = await exportMonthXlsx(prisma, user, {
-    year,
-    month,
+    year: parsed.year,
+    month: parsed.month,
     projectId: project ? Number(project) : undefined,
   });
   if ("error" in result) return new NextResponse(result.error, { status: 403 });
