@@ -1,7 +1,8 @@
 // ST-01: сессия — подписанная кука (HMAC-SHA256), httpOnly.
 // Формат: base64url(payload) + "." + base64url(hmac).
-// Payload: {uid, role, exp} — роль вшита в подпись, middleware её читает
-// без базы (403 на /admin/* до рендера).
+// Payload: {uid, role, pw, exp} — роль вшита в подпись, middleware читает её
+// без базы (403 на /admin/* до рендера); pw — штамп пароля: смена пароля
+// делает все прежние сессии недействительными (приёмка, п.1).
 // Секрет — SESSION_SECRET (обязателен в проде; в dev — фиксированный
 // небезопасный секрет с предупреждением, чтобы сборка не падала молча).
 
@@ -29,11 +30,13 @@ const signData = (data: string): string =>
 export const signSession = (
   userId: number,
   role: SessionRole = "EMPLOYEE",
+  pw: string,
   now: Date = new Date(),
 ): string => {
   const payload: SessionPayload = {
     uid: userId,
     role,
+    pw,
     exp: Math.floor(now.getTime() / 1000) + SESSION_TTL_SEC,
   };
   const data = b64url(Buffer.from(JSON.stringify(payload)));
@@ -63,6 +66,7 @@ export const decodePayload = (data: string, now: Date): SessionPayload | null =>
     const payload = JSON.parse(Buffer.from(data, "base64url").toString("utf8")) as SessionPayload;
     if (typeof payload.uid !== "number" || typeof payload.exp !== "number") return null;
     if (payload.role !== "SYSTEM_ADMIN" && payload.role !== "EMPLOYEE") return null;
+    if (typeof payload.pw !== "string") return null; // сессии без штампа пароля недействительны
     if (payload.exp * 1000 <= now.getTime()) return null;
     return payload;
   } catch {

@@ -65,6 +65,7 @@ export const verifySessionEdge = async (
     ) as SessionPayload;
     if (typeof payload.uid !== "number" || typeof payload.exp !== "number") return null;
     if (payload.role !== "SYSTEM_ADMIN" && payload.role !== "EMPLOYEE") return null;
+    if (typeof payload.pw !== "string") return null;
     if (payload.exp * 1000 <= now.getTime()) return null;
     return payload;
   } catch {

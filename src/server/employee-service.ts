@@ -79,6 +79,11 @@ export const updateEmployee = async (
   });
 
   if (input.employmentTypeId !== undefined && input.employmentFrom) {
+    // Уволенному (active=false) новый период не открываем — иначе вход
+    // «оживал» бы по правилу периодов (приёмка п.4).
+    if (!employee.active) {
+      return { ok: false, error: "Уволенному сотруднику нельзя менять тип трудоустройства" };
+    }
     // История: закрыть текущий период днём перед новым, открыть новый.
     const current = await db.employeeEmploymentPeriod.findFirst({
       where: { employeeId: employee.id, validTo: null },

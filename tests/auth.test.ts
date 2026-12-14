@@ -13,7 +13,14 @@ import {
   updateEmployee,
 } from "../src/server/employee-service";
 import { seedDemo } from "../prisma/seed-demo";
-import { login, serializeUser, currentUser, isAdmin, isProjectManager } from "../src/server/auth";
+import {
+  login,
+  serializeUser,
+  currentUser,
+  isAdmin,
+  isProjectManager,
+  passwordStamp,
+} from "../src/server/auth";
 
 const DB_PATH = `/tmp/spisanie-auth-test-${process.pid}.db`;
 const DATABASE_URL = `file:${DB_PATH}`;
@@ -25,7 +32,7 @@ const db = new PrismaClient({ datasourceUrl: DATABASE_URL });
 
 describe("сессия (подписанная httpOnly-кука)", () => {
   it("подписанная сессия верифицируется, экспирация и подделка отсекаются", () => {
-    const raw = signSession(42);
+    const raw = signSession(42, "EMPLOYEE", "stamp");
     expect(verifySession(raw)?.uid).toBe(42);
 
     // Подделка полезной нагрузки — подпись не сходится.
@@ -39,7 +46,7 @@ describe("сессия (подписанная httpOnly-кука)", () => {
     expect(verifySession("a.b.c")).toBeNull();
 
     // Истёкшая сессия — null.
-    const old = signSession(42, new Date(Date.now() - 8 * 24 * 3600 * 1000));
+    const old = signSession(42, "EMPLOYEE", "stamp", new Date(Date.now() - 8 * 24 * 3600 * 1000));
     expect(verifySession(old)).toBeNull();
   });
 
@@ -48,8 +55,8 @@ describe("сессия (подписанная httpOnly-кука)", () => {
   });
 
   it("роль вшита в подпись; edge-верификатор читает ту же подпись (403 на /admin в middleware)", async () => {
-    const admin = signSession(1, "SYSTEM_ADMIN");
-    const employee = signSession(3, "EMPLOYEE");
+    const admin = signSession(1, "SYSTEM_ADMIN", "stamp");
+    const employee = signSession(3, "EMPLOYEE", "stamp");
     expect(verifySession(admin)?.role).toBe("SYSTEM_ADMIN");
     expect((await verifySessionEdge(admin))?.role).toBe("SYSTEM_ADMIN");
     expect((await verifySessionEdge(employee))?.role).toBe("EMPLOYEE");
@@ -139,19 +146,32 @@ describe("вход, увольнение, права (интеграционно
         hiredAt: D("2026-12-10"),
       })).ok).toBe(false);
 
-      // Смена типа трудоустройства — история периодов.
+      // Смена типа трудоустройства — история периодов (по активному сотруднику).
+      const testovEmp = await db.employee.findFirstOrThrow({
+        where: { user: { login: "testov" } },
+      });
       const upd = await updateEmployee(db, {
-        employeeId: ivanov!.id,
+        employeeId: testovEmp.id,
         employmentTypeId: 2,
         employmentFrom: D("2026-12-05"),
       });
       expect(upd).toEqual({ ok: true });
       const periods = await db.employeeEmploymentPeriod.findMany({
-        where: { employeeId: ivanov!.id },
+        where: { employeeId: testovEmp.id },
         orderBy: { validFrom: "asc" },
       });
       expect(periods.length).toBe(2);
       expect(periods[0].employmentTypeId).not.toBe(periods[1].employmentTypeId);
+      // Уволенному новый период не открывается — вход остаётся закрытым.
+      expect(
+        (
+          await updateEmployee(db, {
+            employeeId: ivanov!.id,
+            employmentTypeId: 2,
+            employmentFrom: D("2026-12-06"),
+          })
+        ).ok,
+      ).toBe(false);
     },
   );
 
@@ -207,10 +227,14 @@ describe("вход, увольнение, права (интеграционно
   it("сессия текущего пользователя: без куки — null, живой — да, уволенный — null", async () => {
     expect(await currentUser(db, undefined)).toBeNull();
     const sidorova = await db.user.findUnique({ where: { login: "sidorova" } });
-    expect((await currentUser(db, signSession(sidorova!.id)))?.login).toBe("sidorova");
+    const sidorovaHash = (await db.user.findUniqueOrThrow({ where: { id: sidorova!.id } })).passwordHash;
+    expect((await currentUser(db, signSession(sidorova!.id, "EMPLOYEE", passwordStamp(sidorovaHash))))?.login).toBe("sidorova");
     // Иванов уволен выше — его сессия недействительна, хотя подпись верна.
     const ivanovUser = await db.user.findUnique({ where: { login: "ivanov" } });
-    expect(await currentUser(db, signSession(ivanovUser!.id))).toBeNull();
+    const ivanovHash = (await db.user.findUniqueOrThrow({ where: { id: ivanovUser!.id } })).passwordHash;
+    expect(
+      await currentUser(db, signSession(ivanovUser!.id, "EMPLOYEE", passwordStamp(ivanovHash))),
+    ).toBeNull();
   });
 });
 
@@ -243,7 +267,8 @@ describe("сценарий входа целиком (задача #9, дефе�
         const user = await login(dbFlow, loginName, "demo");
         expect(user, loginName).not.toBeNull();
         // Сессия для вошедшего — валидна, currentUser видит того же.
-        const raw = signSession(user!.id, user!.role);
+        const hash = (await dbFlow.user.findUniqueOrThrow({ where: { id: user!.id } })).passwordHash;
+        const raw = signSession(user!.id, user!.role, passwordStamp(hash));
         const current = await currentUser(dbFlow, raw);
         expect(current?.login, loginName).toBe(loginName);
         expect(current?.role).toBe(
@@ -289,7 +314,8 @@ describe("Д6: сотрудник с датой приёма в будущем",
     expect(user).not.toBeNull();
 
     // Сессия валидна.
-    const current = await currentUser(db, signSession(user!.id, user!.role));
+    const buduHash = (await db.user.findUniqueOrThrow({ where: { id: user!.id } })).passwordHash;
+    const current = await currentUser(db, signSession(user!.id, user!.role, passwordStamp(buduHash)));
     expect(current?.login).toBe("budushchiy");
 
     // Дни до приёма закрыты для ввода: 2026-12-14 — рабочий, но вне периода.
@@ -308,6 +334,70 @@ describe("Д6: сотрудник с датой приёма в будущем",
     expect(upd).toEqual({ ok: true });
     expect(await login(db, "budushchiy", "demo")).toBeNull(); // старый не работает
     expect(await login(db, "budushchiy", "new-secret")).not.toBeNull();
+  });
+});
+
+describe("приёмка п.1: смена пароля завершает сессии", () => {
+  it("старая сессия после смены пароля недействительна, новая — работает", async () => {
+    const user = await login(dbFlow, "sidorova", "demo");
+    expect(user).not.toBeNull();
+    const hash = (await dbFlow.user.findUniqueOrThrow({ where: { id: user!.id } })).passwordHash;
+    const oldSession = signSession(user!.id, user!.role, passwordStamp(hash));
+    expect((await currentUser(dbFlow, oldSession))?.login).toBe("sidorova");
+
+    // Администратор меняет пароль.
+    await updateEmployee(dbFlow, { employeeId: user!.employee!.id, password: "novyi-parol" });
+
+    // Старая сессия больше не работает.
+    expect(await currentUser(dbFlow, oldSession)).toBeNull();
+    // Старый пароль не входит, новый — входит.
+    expect(await login(dbFlow, "sidorova", "demo")).toBeNull();
+    const relogin = await login(dbFlow, "sidorova", "novyi-parol");
+    expect(relogin).not.toBeNull();
+    const newHash = (await dbFlow.user.findUniqueOrThrow({ where: { id: relogin!.id } })).passwordHash;
+    expect(
+      (await currentUser(dbFlow, signSession(relogin!.id, relogin!.role, passwordStamp(newHash))))?.login,
+    ).toBe("sidorova");
+  });
+});
+
+describe("приёмка п.4: увольнение в будущем", () => {
+  it("сотрудник с датой увольнения в будущем входит; дни после увольнения закрыты", async () => {
+    // Принят давно, увольняется 26.12.2026 (сегодня 14.12).
+    const created = await createEmployee(db, {
+      fullName: "Скоро Уволенный Увольникович",
+      position: "Инженер",
+      login: "skorouvol",
+      password: "demo",
+      employmentTypeId: 1,
+      hiredAt: D("2026-01-01"),
+    });
+    expect(created).toEqual({ ok: true });
+    const user = await login(db, "skorouvol", "demo");
+    expect(user).not.toBeNull(); // вход работает — увольнение ещё не наступило
+
+    const empId = user!.employee!.id;
+    const dismissed = await dismissEmployee(db, {
+      employeeId: empId,
+      dismissedAt: D("2026-12-26"),
+    });
+    expect(dismissed).toEqual({ ok: true });
+
+    // Вход по-прежнему работает (дата увольнения в будущем).
+    const again = await login(db, "skorouvol", "demo");
+    expect(again).not.toBeNull();
+
+    // Дни после увольнения закрыты для ввода; до — открыты.
+    const { timesheetWeek } = await import("../src/server/timesheet-service");
+    const decWeek = await timesheetWeek(db, empId, D("2026-12-21")); // 21–27.12
+    const byDate = Object.fromEntries(decWeek.days.map((d) => [d.date, d.editable]));
+    expect(byDate["2026-12-21"]).toBe(true); // до увольнения — открыт
+    expect(byDate["2026-12-25"]).toBe(true);
+    expect(byDate["2026-12-26"]).toBe(true); // день увольнения — последний рабочий
+    expect(byDate["2026-12-27"]).toBe(false); // после даты увольнения — закрыт
+
+    // После наступления даты вход закрыт (симуляция будущего через дату входа).
+    expect(await login(db, "skorouvol", "demo", D("2026-12-27"))).toBeNull();
   });
 });
 

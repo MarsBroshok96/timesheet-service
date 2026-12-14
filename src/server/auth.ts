@@ -57,20 +57,30 @@ export const serializeUser = (user: {
     : null,
 });
 
-/** Вход разрешён, если сотрудник работает сейчас или принят в будущем (Д6). */
+/**
+ * Вход разрешён, пока период работы охватывает сегодня или ещё не наступил:
+ * работает сейчас; принят в будущем (Д6); увольняется в будущем (п.4 —
+ * active=false ставится сразу при увольнении, но вход жив до даты увольнения).
+ * Не входит только тот, чей период уже закончился в прошлом.
+ */
 const employmentAllowsLogin = (
   periods: { validFrom: Date; validTo: Date | null }[],
   now: Date,
 ): boolean =>
   periods.some(
     (p) =>
-      // работает сейчас
+      // период уже начался и ещё не закончился (дата увольнения в будущем — входит)
       (p.validFrom <= now && (p.validTo === null || now <= p.validTo)) ||
-      // или принят в будущем (период ещё не начался и не закрыт в прошлом)
+      // или период ещё не начался (принят в будущем — тоже входит)
       (p.validFrom > now && (p.validTo === null || now <= p.validTo)),
   );
 
-// ---------- Вход (уволенный не входит) ----------
+// ---------- Вход (уволенный не входит; принятый в будущем и
+// увольняющийся в будущем — входят, пока период работы охватывает сегодня) ----------
+
+/** Штамп пароля для сессии: смена пароля делает прежние сессии недействительными. */
+export const passwordStamp = (passwordHash: string): string =>
+  passwordHash.split("$")[2]?.slice(0, 8) ?? "";
 
 export const login = async (
   db: PrismaClient,
@@ -94,9 +104,9 @@ export const login = async (
   if (!verifyPassword(password, user.passwordHash)) return null;
 
   const emp = user.employee;
-  if (emp && !emp.active) return null; // уволенный не входит
-  // Д6: работает сейчас ИЛИ принят в будущем (дни до приёма закрыты для ввода,
-  // но войти можно). Уволенный (период закрылся в прошлом) — отказ.
+  // Правило входа по периодам работы (приёмка Д6 + п.4): входит тот, кто
+  // работает сейчас, принят в будущем или увольняется в будущем.
+  // Закрыт вход только тому, чей период уже закончился (уволен в прошлом).
   if (emp && !employmentAllowsLogin(emp.employmentPeriods, now)) return null;
 
   return serializeUser(user);
@@ -130,7 +140,9 @@ export const currentUser = async (
     include: { employee: { include: { employmentPeriods: true } } },
   });
   if (!user) return null;
-  if (user.employee && !user.employee.active) return null;
+  // Приёмка п.1: смена пароля завершает сессии — штамп в сессии должен
+  // совпадать с текущим хэшем пароля.
+  if (payload.pw !== passwordStamp(user.passwordHash)) return null;
   if (user.employee && !employmentAllowsLogin(user.employee.employmentPeriods, now)) {
     return null;
   }
