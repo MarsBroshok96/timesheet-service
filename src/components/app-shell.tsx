@@ -4,6 +4,7 @@
 // компонентах (в RSC сборщик барел-оптимизации ломает импорты antd).
 
 import type { ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Layout, Menu, Typography } from "antd";
 import { logoutAction } from "@/server/actions/auth";
 
@@ -18,6 +19,7 @@ export function AppShell({
   items: { key: string; label: string }[];
   children: ReactNode;
 }) {
+  const router = useRouter();
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Header style={{ display: "flex", alignItems: "center", gap: 24 }}>
@@ -30,6 +32,7 @@ export function AppShell({
           items={items}
           style={{ flex: 1, minWidth: 200 }}
           selectable
+          onClick={(e) => router.push(e.key)}
         />
         <Typography.Text style={{ color: "#fff", marginRight: 12 }}>
           {login}
