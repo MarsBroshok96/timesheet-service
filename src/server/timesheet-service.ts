@@ -198,10 +198,13 @@ const projectVisibleTo = async (
   if (!project || project.archived) return null;
   if (project.isTechnical) return "technical";
   if (employeeId === null) return null;
-  const acting = await db.projectParticipation.findFirst({
+  // Ревью (BLOCK): у сотрудника может быть несколько периодов участия
+  // (смена роли, продление срока) — доступ проверяем по периоду,
+  // ПОКРЫВАЮЩЕМУ дату, а не по первой попавшейся записи.
+  const periods = await db.projectParticipation.findMany({
     where: { employeeId, projectId },
   });
-  if (acting && acting.validFrom <= on && (acting.validTo === null || on <= acting.validTo)) {
+  if (periods.some((p) => p.validFrom <= on && (p.validTo === null || on <= p.validTo))) {
     return "own";
   }
   return null;

@@ -287,3 +287,51 @@ process.on("exit", () => {
     if (existsSync(p)) rmSync(p);
   }
 });
+
+// Ревью, BLOCK: ввод часов после смены роли (два периода участия).
+describe("ревью BLOCK: период участия, покрывающий дату", () => {
+  const admin = (): SessionUser => ({
+    id: 1,
+    login: "admin",
+    role: "SYSTEM_ADMIN",
+    employeeId: 1,
+  });
+
+  it("после смены роли ввод часов по дате после смены работает", async () => {
+    // Сидорова — «сопровождение»; меняем роль с 2026-12-01
+    // (changeParticipantRole закрывает старый период и открывает новый).
+    const { changeParticipantRole } = await import("../src/server/admin-service");
+    const participation = await db.projectParticipation.findFirstOrThrow({
+      where: { employeeId: tester.employeeId!, projectId: supProjectId },
+    });
+    const changed = await changeParticipantRole(db, admin(), {
+      participationId: participation.id,
+      role: "Старший тестировщик",
+      validFrom: D("2026-12-01"),
+    });
+    expect(changed).toEqual({ ok: true });
+
+    // Проект виден в табеле...
+    const sheet = await timesheetWeek(db, tester.employeeId, D("2026-11-30"));
+    expect(sheet.rows.some((r) => r.projectId === supProjectId)).toBe(true);
+
+    // ...и ввод по дате после смены роли больше не блокируется.
+    const r = await setHours(db, tester, {
+      projectId: supProjectId,
+      date: "2026-12-14",
+      type: "HOURS",
+      hours: 8,
+    });
+    expect(r.ok).toBe(true);
+
+    // И по дате до смены (старый период) — тоже доступен.
+    const r2 = await setHours(db, tester, {
+      projectId: supProjectId,
+      date: "2026-12-02",
+      type: "HOURS",
+      hours: 8,
+    });
+    expect(r2.ok).toBe(true);
+  });
+});
+
