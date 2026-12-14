@@ -1,39 +1,94 @@
+// Задача #2, критерий приёмки: автотесты подтверждают —
+// 1 января праздничный с нормой 0; предпраздничный сокращён (7 при обычной 8);
+// норма × ставка 0,5 = половина нормы; суббота выходной.
+// Данные: справочник isdayoff.ru 2025–2027 (prisma/data/, загрузка 14.12.2026).
+
 import { describe, expect, it } from "vitest";
-import { calendarYear, dayKind, dayNorm } from "../prisma/calendar";
+import { calendarRecords, type CalendarRecord } from "../prisma/calendar";
+import { compareWithNorm, normHoursFor, validateEntry } from "../src/domain/calendar";
 
-describe("производственный календарь (сид)", () => {
-  it("обычная суббота/воскресенье — выходные с нулевой нормой", () => {
-    const sat = new Date(Date.UTC(2026, 1, 7)); // суббота, не праздник
-    const sun = new Date(Date.UTC(2026, 1, 8)); // воскресенье, не праздник
-    expect(dayKind(sat)).toBe("WEEKEND");
-    expect(dayKind(sun)).toBe("WEEKEND");
-    expect(dayNorm(sat).normHours).toBe(0);
+const records: CalendarRecord[] = calendarRecords();
+const ymd = (d: Date): string => d.toISOString().slice(0, 10);
+const byDate = (date: string): CalendarRecord => {
+  const rec = records.find((r) => ymd(r.date) === date);
+  if (!rec) throw new Error(`нет дня ${date} в справочнике`);
+  return rec;
+};
+const asNormDay = (r: CalendarRecord) => ({ date: ymd(r.date), kind: r.kind, normHours: r.normHours });
+
+describe("справочник календаря 2025–2027 (isdayoff.ru)", () => {
+  it("покрывает 2025, 2026 и 2027 годы полностью, без пропусков", () => {
+    expect(records.length).toBe(365 * 3); // високосных лет в диапазоне нет
+    for (const year of [2025, 2026, 2027]) {
+      const inYear = records.filter((r) => r.date.getUTCFullYear() === year);
+      expect(inYear.length).toBe(365);
+      expect(inYear[0].date).toEqual(new Date(Date.UTC(year, 0, 1)));
+      expect(inYear.at(-1)!.date).toEqual(new Date(Date.UTC(year, 11, 31)));
+    }
   });
 
-  it("праздники ТК РФ — праздничные (даже в субботу/воскресенье), норма 0", () => {
-    const jan1 = new Date(Date.UTC(2026, 0, 1)); // новогодние каникулы
-    const mar8 = new Date(Date.UTC(2026, 2, 8)); // 8 марта 2026 — воскресенье
-    expect(dayKind(jan1)).toBe("HOLIDAY");
-    expect(dayKind(mar8)).toBe("HOLIDAY"); // праздник, не выходной
-    expect(dayNorm(jan1).normHours).toBe(0);
+  it("нормы согласованы с типом дня: рабочий 8, сокращённый 7, нерабочий 0", () => {
+    for (const r of records) {
+      const expected = r.kind === "WORKDAY" ? 8 : r.kind === "SHORTENED" ? 7 : 0;
+      expect(r.normHours).toBe(expected);
+    }
   });
 
-  it("обычный рабочий день (не праздник, не выходной) — норма 8 часов", () => {
-    const mon = new Date(Date.UTC(2026, 1, 9)); // понедельник 09.02.2026
-    expect(dayKind(mon)).toBe("WORKDAY");
-    expect(dayNorm(mon).normHours).toBe(8);
+  it("1 января — праздничный день с нормой 0", () => {
+    const jan1 = byDate("2026-01-01");
+    expect(jan1.kind).toBe("HOLIDAY");
+    expect(jan1.normHours).toBe(0);
   });
 
-  it("предпраздничный рабочий день сокращён до 7 часов", () => {
-    const nov3 = new Date(Date.UTC(2026, 10, 3)); // вторник перед 04.11
-    expect(dayNorm(nov3)).toEqual({ kind: "SHORTENED", normHours: 7 });
+  it("суббота — выходной (07.02.2026, не праздник)", () => {
+    const sat = byDate("2026-02-07");
+    expect(sat.date.getUTCDay()).toBe(6);
+    expect(sat.kind).toBe("WEEKEND");
+    expect(sat.normHours).toBe(0);
   });
 
-  it("год покрывает все дни без дыр (2026 — 365, 2028 — високосный 366)", () => {
-    const days2026 = calendarYear(2026);
-    expect(days2026.length).toBe(365);
-    expect(days2026[0].date).toEqual(new Date(Date.UTC(2026, 0, 1)));
-    expect(days2026.at(-1)!.date).toEqual(new Date(Date.UTC(2026, 11, 31)));
-    expect(calendarYear(2028).length).toBe(366);
+  it("предпраздничный день — сокращённый, норма 7 при обычной 8", () => {
+    const shortened = records.filter((r) => r.kind === "SHORTENED");
+    expect(shortened.length).toBeGreaterThan(0); // pre=1 отдаёт сокращённые дни
+    const first = shortened[0];
+    expect(first.normHours).toBe(7);
+    // Рабочая норма обычного дня для сравнения: 8.
+    expect(byDate("2026-02-09").normHours).toBe(8);
+    // По данным isdayoff.ru сокращённые дни 2026: 30.04, 08.05, 11.06, 03.11.
+    expect(
+      shortened.filter((r) => r.date.getUTCFullYear() === 2026).map((r) => ymd(r.date)),
+    ).toEqual(["2026-04-30", "2026-05-08", "2026-06-11", "2026-11-03"]);
+  });
+});
+
+describe("доменные функции норм (задача #2, ST-03)", () => {
+  it("норма дня × ставка 0,5 = половина нормы", () => {
+    const workday = byDate("2026-02-09"); // понедельник, норма 8
+    expect(normHoursFor(asNormDay(workday), 0.5)).toBe(4);
+    const shortened = byDate("2026-11-03"); // предпраздничный перед 04.11, норма 7
+    expect(normHoursFor(asNormDay(shortened), 0.5)).toBe(3.5);
+  });
+
+  it("сравнение списанных часов с нормой: меньше / равно / больше", () => {
+    expect(compareWithNorm(8, 4)).toBe("LESS");
+    expect(compareWithNorm(8, 8)).toBe("EQUAL");
+    expect(compareWithNorm(8, 10)).toBe("GREATER");
+  });
+
+  it("валидация по календарю на данных справочника", () => {
+    const workday = asNormDay(byDate("2026-02-09"));
+    expect(validateEntry({ day: workday, ratePerHour: 800, type: "HOURS", hours: 800 })).toEqual({
+      code: "DEVIATION",
+      expected: 800 * 8,
+      actual: 800,
+    });
+    expect(validateEntry({ day: workday, ratePerHour: 800, type: "HOURS", hours: 800 * 8 })).toBeNull();
+    const sat = asNormDay(byDate("2026-02-07"));
+    expect(validateEntry({ day: sat, ratePerHour: 800, type: "OVERTIME", hours: 800 })).toEqual({
+      code: "OVERTIME_ON_NONWORKING_WITHOUT_COMMENT",
+    });
+    expect(
+      validateEntry({ day: sat, ratePerHour: 800, type: "OVERTIME", hours: 800, comment: "смена" }),
+    ).toBeNull();
   });
 });
