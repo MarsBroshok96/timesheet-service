@@ -59,17 +59,33 @@ export function CabinetTimesheet({
   } | null>(null);
   // Модалка массового ввода.
   const [bulk, setBulk] = useState<SheetRow | null>(null);
+  // Черновики значений ячеек (Д1/Д3/Д4): управляемый ввод вместо чтения DOM
+  // из onBlur — при Tab antd InputNumber ещё не вернул разобранное значение,
+  // а defaultValue не обновляется при смене недели.
+  const [drafts, setDrafts] = useState<Record<string, number | null>>({});
+  const cellKey = (projectId: number, date: string) => `${projectId}|${date}`;
+  const setDraft = (key: string, v: number | null) =>
+    setDrafts((prev) => ({ ...prev, [key]: v }));
+  const clearDraft = (key: string) =>
+    setDrafts((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  const clearAllDrafts = () => setDrafts({});
 
   const refresh = () => startTransition(() => router.refresh());
 
   const prevWeek = () => {
     const d = new Date(`${monday}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() - 7);
+    clearAllDrafts(); // Д3: без чистки ячейки показывали бы черновик прошлой недели
     router.push(`/cabinet?week=${d.toISOString().slice(0, 10)}`);
   };
   const nextWeek = () => {
     const d = new Date(`${monday}T00:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 7);
+    clearAllDrafts();
     router.push(`/cabinet?week=${d.toISOString().slice(0, 10)}`);
   };
 
@@ -81,13 +97,16 @@ export function CabinetTimesheet({
     confirmed = false,
   ) => {
     const r = await setHoursAction({ projectId, date, type: "HOURS", hours, confirmed });
+    const key = cellKey(projectId, date);
     if (r.ok) {
       setError(null);
+      clearDraft(key);
       refresh();
     } else if (r.kind === "CONFIRM") {
       setConfirming({ projectId, date, hours, expected: r.expectedHours });
     } else {
       setError(r.error);
+      clearDraft(key); // ошибка — вернуть сохранённое значение в поле
     }
   };
 
@@ -160,6 +179,8 @@ export function CabinetTimesheet({
             </Button>
           );
         }
+        const key = cellKey(r.projectId, d.date);
+        const savedHours = cell?.type === "HOURS" ? cell.hours : 0;
         return (
           <>
             <InputNumber
@@ -167,11 +188,14 @@ export function CabinetTimesheet({
               min={0}
               max={24}
               step={0.5}
-              defaultValue={cell?.type === "HOURS" ? cell.hours : undefined}
+              value={drafts[key] ?? (cell?.type === "HOURS" ? cell.hours : null)}
               disabled={locked || pending}
-              onBlur={(e) => {
-                const v = Number((e.target as HTMLInputElement).value || 0);
-                void saveHours(r.projectId, d.date, v);
+              onChange={(v) => setDraft(key, v)}
+              onBlur={() => {
+                // Д1: значение — из onChange (antd разобрал ввод),
+                // не из DOM после Tab. Сохранившееся значение не трогаем.
+                const v = drafts[key] ?? savedHours;
+                if (v !== savedHours) void saveHours(r.projectId, d.date, v);
               }}
               style={{ width: 64 }}
             />
@@ -236,6 +260,7 @@ export function CabinetTimesheet({
             const r = await submitWeekAction(monday);
             if (r.ok) {
               setError(null);
+              clearAllDrafts();
               refresh();
             } else {
               setError(r.error);
@@ -265,7 +290,11 @@ export function CabinetTimesheet({
         <Modal
           title="Расхождение с нормой календаря"
           open
-          onCancel={() => setConfirming(null)}
+          onCancel={() => {
+            // Д4: отмена — поле возвращается к сохранённому значению.
+            clearDraft(cellKey(confirming.projectId, confirming.date));
+            setConfirming(null);
+          }}
           onOk={async () => {
             await saveHours(confirming.projectId, confirming.date, confirming.hours, true);
             setConfirming(null);
@@ -314,6 +343,7 @@ export function CabinetTimesheet({
             setBulk(null);
             if (r.ok) {
               setError(null);
+              clearAllDrafts();
               refresh();
             } else {
               setError(r.error);
