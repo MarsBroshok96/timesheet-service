@@ -31,6 +31,7 @@ export interface TimesheetCell {
   hours: number;
   comment: string | null;
   status: string;
+  returnedReason: string | null; // причина возврата — видна сотруднику
 }
 
 export interface TimesheetRow {
@@ -136,6 +137,7 @@ export const timesheetWeek = async (
             hours: e.hours,
             comment: e.comment,
             status: e.status,
+            returnedReason: e.returnedReason,
           }
         : null;
       if (e) weekTotal += e.hours;
