@@ -126,7 +126,7 @@ export const deleteProject = async (
 
 // ---------- ST-02: участники ----------
 
-/** Назначение участника с ролью и сроком (РП проекта или админ). */
+/** Назначение участника с ролью и сроком начала/окончания (РП проекта или админ). */
 export const assignParticipant = async (
   db: PrismaClient,
   actor: SessionUser | null,
@@ -135,12 +135,16 @@ export const assignParticipant = async (
     employeeId: number;
     role: string;
     validFrom: Date;
+    validTo?: Date | null; // срок окончания (null — бессрочно)
   },
 ): Promise<ActionResult> => {
   const guard = await ensureProjectManager(db, actor, input.projectId);
   if (!guard.ok) return guard;
   const employee = await db.employee.findUnique({ where: { id: input.employeeId } });
   if (!employee || !employee.active) return { ok: false, error: "Сотрудник не найден" };
+  if (input.validTo && input.validTo < input.validFrom) {
+    return { ok: false, error: "Срок окончания не может быть раньше начала" };
+  }
 
   // Период с датой начала; пересечений с действующими не допускаем.
   const acting = await db.projectParticipation.findFirst({
@@ -162,6 +166,7 @@ export const assignParticipant = async (
       projectId: input.projectId,
       roleInProject: input.role,
       validFrom: input.validFrom,
+      validTo: input.validTo ?? null,
     },
   });
   return { ok: true };
@@ -171,13 +176,21 @@ export const assignParticipant = async (
 export const changeParticipantRole = async (
   db: PrismaClient,
   actor: SessionUser | null,
-  input: { participationId: number; role: string; validFrom: Date },
+  input: {
+    participationId: number;
+    role: string;
+    validFrom: Date;
+    validTo?: Date | null; // срок окончания нового периода
+  },
 ): Promise<ActionResult> => {
   const p = await db.projectParticipation.findUnique({ where: { id: input.participationId } });
   if (!p) return { ok: false, error: "Назначение не найдено" };
   const guard = await ensureProjectManager(db, actor, p.projectId);
   if (!guard.ok) return guard;
   if (p.validTo !== null) return { ok: false, error: "Период уже закрыт" };
+  if (input.validTo && input.validTo < input.validFrom) {
+    return { ok: false, error: "Срок окончания не может быть раньше начала" };
+  }
   await db.projectParticipation.update({
     where: { id: p.id },
     data: { validTo: new Date(input.validFrom.getTime() - 1) },
@@ -188,6 +201,7 @@ export const changeParticipantRole = async (
       projectId: p.projectId,
       roleInProject: input.role,
       validFrom: input.validFrom,
+      validTo: input.validTo ?? null,
     },
   });
   return { ok: true };

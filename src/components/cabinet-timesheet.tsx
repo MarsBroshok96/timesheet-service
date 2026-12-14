@@ -30,6 +30,7 @@ export interface SheetRow {
   isTechnical: boolean;
   cells: Record<string, Cell | null>;
   weekTotal: number;
+  daysOutOfAssignment: Record<string, boolean>;
 }
 
 export function CabinetTimesheet({
@@ -181,6 +182,17 @@ export function CabinetTimesheet({
         }
         const key = cellKey(r.projectId, d.date);
         const savedHours = cell?.type === "HOURS" ? cell.hours : 0;
+        // Д5: вне срока назначения в проекте день закрыт для ввода.
+        if (r.daysOutOfAssignment?.[d.date]) {
+          return (
+            <Text
+              type="secondary"
+              title="Вне срока назначения в проекте — ввод закрыт"
+            >
+              {cell ? `${cell.hours}` : "—"}
+            </Text>
+          );
+        }
         return (
           <>
             <InputNumber

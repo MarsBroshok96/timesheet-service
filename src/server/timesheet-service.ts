@@ -40,6 +40,8 @@ export interface TimesheetRow {
   isTechnical: boolean;
   cells: Record<string, TimesheetCell | null>; // YYYY-MM-DD → запись
   weekTotal: number;
+  /** Дни вне срока назначения в проекте (Д5): ввод закрыт. */
+  daysOutOfAssignment: Record<string, boolean>;
 }
 
 const D = (s: string): Date => new Date(`${s}T00:00:00Z`);
@@ -127,6 +129,7 @@ export const timesheetWeek = async (
 
   const rows: TimesheetRow[] = projects.map((p) => {
     const cells: Record<string, TimesheetCell | null> = {};
+    const daysOutOfAssignment: Record<string, boolean> = {};
     let weekTotal = 0;
     for (const d of dayViews) {
       const e = entries.find((x) => x.projectId === p.id && ymd(x.date) === d.date);
@@ -141,8 +144,24 @@ export const timesheetWeek = async (
           }
         : null;
       if (e) weekTotal += e.hours;
+      // Д5: свой проект — ввод закрыт вне срока назначения; тех. проекты — всегда доступны.
+      daysOutOfAssignment[d.date] =
+        !p.isTechnical &&
+        !participations.some(
+          (x) =>
+            x.projectId === p.id &&
+            x.validFrom <= new Date(`${d.date}T00:00:00Z`) &&
+            (x.validTo === null || new Date(`${d.date}T00:00:00Z`) <= x.validTo),
+        );
     }
-    return { projectId: p.id, name: p.name, isTechnical: p.isTechnical, cells, weekTotal };
+    return {
+      projectId: p.id,
+      name: p.name,
+      isTechnical: p.isTechnical,
+      cells,
+      weekTotal,
+      daysOutOfAssignment,
+    };
   });
 
   // Суммы за день и за неделю.
@@ -204,7 +223,13 @@ export const setHours = async (
 
   // Только свои и тех. проекты, только в периоде работы (ST-06).
   const visibility = await projectVisibleTo(db, actor.employeeId, input.projectId, date);
-  if (!visibility) return { ok: false, kind: "ERROR", error: "Проект недоступен" };
+  if (!visibility) {
+    return {
+      ok: false,
+      kind: "ERROR",
+      error: "Проект недоступен на эту дату — вне срока назначения в проекте",
+    };
+  }
 
   const employments = await db.employeeEmploymentPeriod.findMany({
     where: { employeeId: actor.employeeId },

@@ -47,6 +47,7 @@ export default async function CabinetPage({
           ]),
         ),
         weekTotal: r.weekTotal,
+        daysOutOfAssignment: r.daysOutOfAssignment,
       }))}
       dayTotals={sheet.dayTotals}
       weekGrandTotal={sheet.weekGrandTotal}

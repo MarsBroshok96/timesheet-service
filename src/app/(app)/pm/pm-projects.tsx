@@ -104,6 +104,7 @@ export function PmProjects({
                 employeeId: v.employeeId,
                 role: v.role,
                 validFrom: v.validFrom.toDate(),
+                validTo: v.validTo ? v.validTo.toDate() : null,
               }),
             )
           ) {
@@ -126,6 +127,9 @@ export function PmProjects({
           <Form.Item name="validFrom" label="Срок с" rules={[{ required: true }]}>
             <DatePicker />
           </Form.Item>
+          <Form.Item name="validTo" label="Срок по (необязательно)">
+            <DatePicker />
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -141,6 +145,7 @@ export function PmProjects({
                 participationId: changing!.id,
                 role: v.role,
                 validFrom: v.validFrom.toDate(),
+                validTo: v.validTo ? v.validTo.toDate() : null,
               }),
             )
           ) {
@@ -154,6 +159,9 @@ export function PmProjects({
             <Input placeholder={changing?.role} />
           </Form.Item>
           <Form.Item name="validFrom" label="Действует с" rules={[{ required: true }]}>
+            <DatePicker />
+          </Form.Item>
+          <Form.Item name="validTo" label="Срок по (необязательно)">
             <DatePicker />
           </Form.Item>
         </Form>
