@@ -106,6 +106,10 @@ export function SummaryTable({
           ]}
           onChange={(v) => go({ status: v })}
         />
+        {/* Задача #9: выгрузка месяца в Excel (согласованные списания). */}
+        <a href={`/api/export?year=${monday.slice(0, 4)}&month=${Number(monday.slice(5, 7))}`}>
+          <Button>Выгрузить месяц в Excel</Button>
+        </a>
       </div>
       <Table
         dataSource={rows}
