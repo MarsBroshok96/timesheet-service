@@ -4,6 +4,7 @@
 history/
 memory/
 uploads/
+CLAUDE.md
 
 # Зависимости и сборка
 node_modules/
