@@ -47,20 +47,45 @@ export const exportMonthXlsx = async (
   if ("error" in scope) return { error: scope.error };
 
   const dates = monthDates(options.year, options.month);
-  const [employees, projects, allEntries, rateRows, typeRows, roleRows] = await Promise.all([
+  const monthStart = dates[0];
+  const monthEnd = dates[dates.length - 1];
+
+  // Приёмка п.3: в выгрузке РП — и согласованные записи его команды
+  // по тех. проектам (отпуск, больничный, простой, неполная ставка).
+  const teamParts = await db.projectParticipation.findMany({
+    where: { projectId: { in: scope.projectIds } },
+  });
+  const teamEmployeeIds = [
+    ...new Set(
+      teamParts
+        .filter(
+          (p) => p.validFrom <= monthEnd && (p.validTo === null || monthStart <= p.validTo),
+        )
+        .map((p) => p.employeeId),
+    ),
+  ];
+  const techProjects = await db.project.findMany({ where: { isTechnical: true } });
+  const techProjectIds = techProjects.map((p) => p.id);
+
+  const [employees, allEntries, rateRows, typeRows, roleRows] = await Promise.all([
     db.employee.findMany(),
-    db.project.findMany({ where: { id: { in: scope.projectIds } } }),
     db.timeEntry.findMany({
       where: {
-        projectId: { in: scope.projectIds },
-        date: { gte: dates[0], lte: dates[dates.length - 1] },
+        date: { gte: monthStart, lte: monthEnd },
         status: "APPROVED", // выгрузка — согласованные списания
+        OR: [
+          { projectId: { in: scope.projectIds } },
+          { projectId: { in: techProjectIds }, employeeId: { in: teamEmployeeIds } },
+        ],
       },
     }),
     db.employeeRatePeriod.findMany(),
     db.employeeEmploymentPeriod.findMany({ include: { employmentType: true } }),
     db.projectParticipation.findMany(),
   ]);
+  // Проекты для строк: свои + тех. (их названия нужны для «Типа списания»).
+  const scopeProjects = await db.project.findMany({ where: { id: { in: scope.projectIds } } });
+  const projects = [...scopeProjects, ...techProjects];
 
   const ratePeriodsByEmployee = new Map<number, Period<number>[]>();
   for (const p of rateRows) {

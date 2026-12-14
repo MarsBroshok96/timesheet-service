@@ -107,11 +107,36 @@ export const teamTimesheet = async (
   // Фильтр по чужому проекту — пустой результат, а не весь список.
   if (input.projectId !== undefined && !projectIds.includes(input.projectId)) return [];
 
+  // Приёмка п.3: РП видит и записи своей команды по тех. проектам.
+  const weekStart = dates[0];
+  const weekEnd = dates[6];
+  const teamParts = await db.projectParticipation.findMany({
+    where: { projectId: { in: projectIds } },
+  });
+  const teamEmployeeIds = [
+    ...new Set(
+      teamParts
+        .filter((p) => p.validFrom <= weekEnd && (p.validTo === null || weekStart <= p.validTo))
+        .map((p) => p.employeeId),
+    ),
+  ];
+  const techProjectIds = (
+    await db.project.findMany({ where: { isTechnical: true }, select: { id: true } })
+  ).map((p) => p.id);
+
   const entries = await db.timeEntry.findMany({
     where: {
       date: { gte: dates[0], lte: dates[6] },
-      projectId: input.projectId ?? { in: projectIds },
       ...(input.status ? { status: input.status } : {}),
+      ...(input.projectId
+        ? { projectId: input.projectId }
+        : {
+            OR: [
+              { projectId: { in: projectIds } },
+              // тех. проекты — записи только своей команды
+              { projectId: { in: techProjectIds }, employeeId: { in: teamEmployeeIds } },
+            ],
+          }),
     },
     include: { employee: true, project: true },
     orderBy: [{ date: "asc" }, { employeeId: "asc" }],
@@ -134,6 +159,27 @@ export const teamTimesheet = async (
 
 // ---------- ST-03: согласование и возврат ----------
 
+/** РП любого проекта, в котором сотрудник состоит на дату записи (приёмка п.3). */
+const isPmOfEmployeeOn = async (
+  db: PrismaClient,
+  actor: SessionUser,
+  employeeId: number,
+  on: Date,
+): Promise<boolean> => {
+  if (actor.employeeId === null) return false;
+  const pmParts = await db.projectParticipation.findMany({
+    where: { employeeId: actor.employeeId, roleInProject: "РП" },
+  });
+  const pmProjects = pmParts
+    .filter((p) => p.validFrom <= on && (p.validTo === null || on <= p.validTo))
+    .map((p) => p.projectId);
+  if (pmProjects.length === 0) return false;
+  const empParts = await db.projectParticipation.findMany({
+    where: { employeeId, projectId: { in: pmProjects } },
+  });
+  return empParts.some((p) => p.validFrom <= on && (p.validTo === null || on <= p.validTo));
+};
+
 const decide = async (
   db: PrismaClient,
   actor: SessionUser,
@@ -143,7 +189,13 @@ const decide = async (
 ): Promise<Result> => {
   const entry = await entryOf(db, entryId);
   if (!entry) return { ok: false, error: "Запись не найдена" };
-  if (!(await canDecide(db, actor, entry.projectId))) {
+  // Согласовывает: админ, РП проекта записи или РП любого проекта,
+  // где автор записи состоит на дату (включая тех. проекты — приёмка п.3).
+  const allowed =
+    isAdmin(actor) ||
+    (await isProjectManager(db, actor, entry.projectId)) ||
+    (await isPmOfEmployeeOn(db, actor, entry.employeeId, entry.date));
+  if (!allowed) {
     return { ok: false, error: "Согласовывать может только РП проекта или администратор" };
   }
   const decision = applyDecision(entry.status as TimeEntryStatus, action, {
