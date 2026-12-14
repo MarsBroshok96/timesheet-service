@@ -12,6 +12,7 @@ import { Alert, Button, Input, InputNumber, Modal, Table, Tag, Typography } from
 import { bulkFillAction, setHoursAction } from "@/server/actions/timesheet";
 import { submitEntryAction, submitWeekAction } from "@/server/actions/approval";
 import type { TimesheetDay } from "@/server/timesheet-service";
+import { hoursFromDraft } from "@/components/cell-draft";
 
 const { Text } = Typography;
 
@@ -206,7 +207,9 @@ export function CabinetTimesheet({
               onBlur={() => {
                 // Д1: значение — из onChange (antd разобрал ввод),
                 // не из DOM после Tab. Сохранившееся значение не трогаем.
-                const v = drafts[key] ?? savedHours;
+                // Приёмка-3: СТЁРТОЕ поле (draft === null) — это «записи нет»,
+                // как и ввод нуля, а не «черновика нет».
+                const v = hoursFromDraft(drafts, key, savedHours);
                 if (v !== savedHours) void saveHours(r.projectId, d.date, v);
               }}
               style={{ width: 64 }}
