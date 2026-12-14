@@ -34,7 +34,16 @@ export default async function CabinetPage({
         cells: Object.fromEntries(
           Object.entries(r.cells).map(([d, c]) => [
             d,
-            c ? { hours: c.hours, type: c.type, status: c.status, comment: c.comment } : null,
+            c
+              ? {
+                  hours: c.hours,
+                  type: c.type,
+                  status: c.status,
+                  comment: c.comment,
+                  entryId: c.entryId,
+                  returnedReason: c.returnedReason,
+                }
+              : null,
           ]),
         ),
         weekTotal: r.weekTotal,

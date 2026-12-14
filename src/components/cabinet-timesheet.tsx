@@ -10,6 +10,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, Input, InputNumber, Modal, Table, Tag, Typography } from "antd";
 import { bulkFillAction, setHoursAction } from "@/server/actions/timesheet";
+import { submitEntryAction, submitWeekAction } from "@/server/actions/approval";
 import type { TimesheetDay } from "@/server/timesheet-service";
 
 const { Text } = Typography;
@@ -19,6 +20,8 @@ interface Cell {
   type: "HOURS" | "OVERTIME";
   status: string;
   comment: string | null;
+  entryId: number | null;
+  returnedReason: string | null;
 }
 
 export interface SheetRow {
@@ -148,19 +151,51 @@ export function CabinetTimesheet({
           );
         }
         return (
-          <InputNumber
-            size="small"
-            min={0}
-            max={24}
-            step={0.5}
-            defaultValue={cell?.type === "HOURS" ? cell.hours : undefined}
-            disabled={locked || pending}
-            onBlur={(e) => {
-              const v = Number((e.target as HTMLInputElement).value || 0);
-              void saveHours(r.projectId, d.date, v);
-            }}
-            style={{ width: 64 }}
-          />
+          <>
+            <InputNumber
+              size="small"
+              min={0}
+              max={24}
+              step={0.5}
+              defaultValue={cell?.type === "HOURS" ? cell.hours : undefined}
+              disabled={locked || pending}
+              onBlur={(e) => {
+                const v = Number((e.target as HTMLInputElement).value || 0);
+                void saveHours(r.projectId, d.date, v);
+              }}
+              style={{ width: 64 }}
+            />
+            {cell && cell.status !== "DRAFT" && (
+              <Tag
+                color={cell.status === "PENDING" ? "gold" : cell.status === "APPROVED" ? "green" : "red"}
+                title={cell.returnedReason ?? undefined}
+                style={{ marginLeft: 4 }}
+              >
+                {cell.status === "PENDING"
+                  ? "на согл."
+                  : cell.status === "APPROVED"
+                    ? "согл."
+                    : "возврат"}
+              </Tag>
+            )}
+            {cell && cell.status === "DRAFT" && (
+              <Button
+                size="small"
+                title="Отправить эту запись на согласование"
+                onClick={async () => {
+                  const res = await submitEntryAction(cell.entryId!);
+                  if (res.ok) {
+                    setError(null);
+                    refresh();
+                  } else {
+                    setError(res.error);
+                  }
+                }}
+              >
+                ⇧
+              </Button>
+            )}
+          </>
         );
       },
     })),
@@ -179,7 +214,21 @@ export function CabinetTimesheet({
         <Text strong>
           неделя с {monday.slice(8)}.{monday.slice(5, 7)}.{monday.slice(0, 4)}
         </Text>{" "}
-        <Button onClick={nextWeek}>Неделя →</Button>
+        <Button onClick={nextWeek}>Неделя →</Button>{" "}
+        <Button
+          onClick={async () => {
+            const r = await submitWeekAction(monday);
+            if (r.ok) {
+              setError(null);
+              refresh();
+            } else {
+              setError(r.error);
+            }
+          }}
+          title="Отправить все черновики и возвращённые записи недели на согласование"
+        >
+          Отправить неделю на согласование
+        </Button>
       </div>
       <Table
         dataSource={rows.map((r) => ({ ...r, key: r.projectId }))}
