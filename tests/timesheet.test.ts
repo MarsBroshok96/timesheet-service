@@ -287,7 +287,6 @@ process.on("exit", () => {
     if (existsSync(p)) rmSync(p);
   }
 });
-
 // Ревью, BLOCK: ввод часов после смены роли (два периода участия).
 describe("ревью BLOCK: период участия, покрывающий дату", () => {
   const admin = (): SessionUser => ({
@@ -335,3 +334,36 @@ describe("ревью BLOCK: период участия, покрывающий 
   });
 });
 
+// Ревью п.2: ноль часов — записи нет, мусорные строки не создаются.
+describe("ревью п.2: ввод нуля", () => {
+  it("0 часов в день без записи ничего не создаёт", async () => {
+    const day = "2026-11-18";
+    const before = await db.timeEntry.count({
+      where: { employeeId: dev.employeeId!, projectId: mainProjectId, date: D(day) },
+    });
+    expect(before).toBe(0);
+
+    const r = await setHours(db, dev, {
+      projectId: mainProjectId,
+      date: day,
+      type: "HOURS",
+      hours: 0,
+      confirmed: true,
+    });
+    expect(r.ok).toBe(true);
+    expect(
+      await db.timeEntry.count({
+        where: { employeeId: dev.employeeId!, projectId: mainProjectId, date: D(day) },
+      }),
+    ).toBe(0);
+  });
+
+  it("массовый ввод с нулём ничего не создаёт", async () => {
+    const fresh = await bulkFill(db, tester, {
+      projectId: (await db.project.findFirstOrThrow({ where: { name: "Простой" } })).id,
+      monday: "2026-11-09",
+      hours: 0,
+    });
+    expect(fresh.ok).toBe(false); // заполнений нет — пустой результат, а не мусор
+  });
+});

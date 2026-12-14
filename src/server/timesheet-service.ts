@@ -258,6 +258,31 @@ export const setHours = async (
       .sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())
       .at(-1)?.rate ?? null;
 
+  // Запись существует — редактировать можно только черновик/возвращённое.
+  const existing = await db.timeEntry.findUnique({
+    where: {
+      employeeId_projectId_date_type: {
+        employeeId: actor.employeeId,
+        projectId: input.projectId,
+        date,
+        type: input.type,
+      },
+    },
+  });
+  if (existing && !canEdit(existing.status as TimeEntryStatus)) {
+    return { ok: false, kind: "ERROR", error: "Запись на согласовании или согласована — не редактируется" };
+  }
+
+  // Ноль часов — «записи нет» (ревью п.2): существующую удаляем, новую
+  // с нулём НЕ создаём. Очистка ячейки — не расхождение с нормой,
+  // поэтому обрабатываем до валидации отклонения.
+  if (input.hours === 0) {
+    if (existing) {
+      await db.timeEntry.delete({ where: { id: existing.id } });
+    }
+    return { ok: true, data: { entryId: 0 } };
+  }
+
   const validation = validateTimeEntry({
     entry: {
       employeeId: actor.employeeId,
@@ -283,30 +308,6 @@ export const setHours = async (
   }
   if (validation.needsConfirmation && !input.confirmed) {
     return { ok: false, kind: "CONFIRM", expectedHours: validation.expectedHours ?? 0 };
-  }
-
-  // Запись существует — редактировать можно только черновик/возвращённое.
-  const existing = await db.timeEntry.findUnique({
-    where: {
-      employeeId_projectId_date_type: {
-        employeeId: actor.employeeId,
-        projectId: input.projectId,
-        date,
-        type: input.type,
-      },
-    },
-  });
-  if (existing && !canEdit(existing.status as TimeEntryStatus)) {
-    return { ok: false, kind: "ERROR", error: "Запись на согласовании или согласована — не редактируется" };
-  }
-
-  // Нулевые часы в существующей записи — очистка ячейки.
-  if (input.hours === 0 && existing) {
-    if (!canEdit(existing.status as TimeEntryStatus)) {
-      return { ok: false, kind: "ERROR", error: "Запись на согласовании или согласована — не редактируется" };
-    }
-    await db.timeEntry.delete({ where: { id: existing.id } });
-    return { ok: true, data: { entryId: 0 } };
   }
 
   const entry = await db.timeEntry.upsert({
@@ -339,6 +340,7 @@ export const bulkFill = async (
   input: { projectId: number; monday: string; hours: number },
 ): Promise<ActionResult<{ filled: number }>> => {
   if (actor.employeeId === null) return { ok: false, error: "Нет профиля сотрудника" };
+  if (input.hours <= 0) return { ok: false, error: "Часы должны быть больше нуля" };
   const monday = D(input.monday);
   const dates = weekDates(monday);
   let filled = 0;
