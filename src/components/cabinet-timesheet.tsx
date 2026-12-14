@@ -188,6 +188,12 @@ export function CabinetTimesheet({
                     : "возврат"}
               </Tag>
             )}
+            {cell?.status === "RETURNED" && cell.returnedReason && (
+              // Причина возврата — на экране, не только в подсказке.
+              <div style={{ fontSize: 12 }}>
+                <Text type="warning">Причина: {cell.returnedReason}</Text>
+              </div>
+            )}
             {cell && cell.status === "DRAFT" && (
               <Button
                 size="small"
