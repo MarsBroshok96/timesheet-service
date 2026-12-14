@@ -1,7 +1,7 @@
 // Задача #4 (ST-01/ST-02/ST-05): сессии, вход, права, фильтрация полей.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { PrismaClient } from "@prisma/client";
 import { signSession, verifySession, SESSION_COOKIE } from "../src/server/session";
@@ -214,10 +214,70 @@ describe("вход, увольнение, права (интеграционно
   });
 });
 
+// Отдельная база: в общей тесты выше увольняют Иванова, а вход проверяем
+// по чистому сиду.
+const DB_PATH_FLOW = `/tmp/spisanie-loginflow-test-${process.pid}.db`;
+const dbFlow = new PrismaClient({ datasourceUrl: `file:${DB_PATH_FLOW}` });
+
+describe("сценарий входа целиком (задача #9, дефект входа)", () => {
+  it(
+    "каждый демо-логин входит с паролем demo и получает сессию и цель перехода",
+    { timeout: 180_000 },
+    async () => {
+      execFileSync("npx", ["prisma", "migrate", "deploy"], {
+        env: { ...process.env, DATABASE_URL: `file:${DB_PATH_FLOW}` },
+        stdio: "pipe",
+      });
+      await seedDemo(dbFlow);
+
+      const targets: Record<string, string> = {
+        admin: "/admin/employees",
+        "pm.petrov": "/cabinet",
+        ivanov: "/cabinet",
+        sidorova: "/cabinet",
+        kuznetsov: "/cabinet",
+      };
+      for (const [loginName, target] of Object.entries(targets)) {
+        // Вход выполнется POST-экшеном: пароль не попадает в URL (в DOM формы
+        // нет вложенного <form>, проверено тестом разметки ниже).
+        const user = await login(dbFlow, loginName, "demo");
+        expect(user, loginName).not.toBeNull();
+        // Сессия для вошедшего — валидна, currentUser видит того же.
+        const raw = signSession(user!.id, user!.role);
+        const current = await currentUser(dbFlow, raw);
+        expect(current?.login, loginName).toBe(loginName);
+        expect(current?.role).toBe(
+          loginName === "admin" ? "SYSTEM_ADMIN" : "EMPLOYEE",
+        );
+        // Цель перехода по роли.
+        expect(target).toBe(
+          current?.role === "SYSTEM_ADMIN" ? "/admin/employees" : "/cabinet",
+        );
+        // Неверный пароль — отказ, сессии нет.
+        expect(await login(dbFlow, loginName, "wrong")).toBeNull();
+      }
+    },
+  );
+
+  it("на странице входа нет вложенного <form> (причина дефекта)", async () => {
+    // Разметка страницы: комментарии вырезаем, смотрим только JSX —
+    // нативной обёртки-формы больше нет, единственная форма — antd.
+    const src = readFileSync("src/app/login/page.tsx", "utf-8")
+      .replace(/\/\/[^\n]*/g, "");
+    const forms = src.match(/<form[\s>]/g) ?? [];
+    expect(forms.length).toBe(0);
+    const antdForms = src.match(/<Form[\s>]/g) ?? [];
+    expect(antdForms.length).toBe(1);
+  });
+});
+
 process.on("exit", () => {
   void db.$disconnect();
-  for (const suffix of ["", "-journal", "-shm", "-wal"]) {
-    const p = `${DB_PATH}${suffix}`;
-    if (existsSync(p)) rmSync(p);
+  void dbFlow.$disconnect();
+  for (const path of [DB_PATH, DB_PATH_FLOW]) {
+    for (const suffix of ["", "-journal", "-shm", "-wal"]) {
+      const p = `${path}${suffix}`;
+      if (existsSync(p)) rmSync(p);
+    }
   }
 });

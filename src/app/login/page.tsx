@@ -2,6 +2,10 @@
 
 // ST-01: экран входа. Верный пароль → личный кабинет/панель администратора,
 // неверный — ошибка на экране.
+// ВАЖНО: antd <Form> сам рендерит нативный <form> — вторая форма снаружи
+// создавала вложенный <form> (невалидный HTML): кнопка улетала во внутреннюю
+// форму с обычным GET-сабтом и параметрами в адресной строке. Отправка —
+// только onFinish antd-формы, вызов серверного экшена (POST), без GET.
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -14,23 +18,24 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [login, setLogin] = useState("");
-  const [password, setPassword] = useState("");
 
-  const submit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const fd = new FormData(e.currentTarget);
+  const submit = (values: { login: string; password: string }) => {
+    const fd = new FormData();
+    fd.set("login", values.login ?? "");
+    fd.set("password", values.password ?? "");
     startTransition(async () => {
       const result = await loginAction(fd);
       if (result && "error" in result && result.error) {
-        setError(result.error);
+        setError(result.error); // неверный логин или пароль
         return;
       }
       setError(null);
       // Верный пароль: в личный кабинет или панель администратора.
-      router.replace(result && "role" in result && result.role === "SYSTEM_ADMIN"
-        ? "/admin/employees"
-        : "/cabinet");
+      router.replace(
+        result && "role" in result && result.role === "SYSTEM_ADMIN"
+          ? "/admin/employees"
+          : "/cabinet",
+      );
       router.refresh();
     });
   };
@@ -47,30 +52,20 @@ export default function LoginPage() {
     >
       <Card style={{ maxWidth: 400, width: "100%" }}>
         <Title level={3}>Списание трудозатрат</Title>
-        {error && <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />}
-        <form onSubmit={submit}>
-          <Form layout="vertical">
-            <Form.Item label="Логин" required>
-              <Input
-                name="login"
-                value={login}
-                onChange={(e) => setLogin(e.target.value)}
-                autoComplete="username"
-              />
-            </Form.Item>
-            <Form.Item label="Пароль" required>
-              <Input.Password
-                name="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-              />
-            </Form.Item>
-            <Button type="primary" htmlType="submit" block loading={pending}>
-              Войти
-            </Button>
-          </Form>
-        </form>
+        {error && (
+          <Alert type="error" message={error} showIcon style={{ marginBottom: 16 }} />
+        )}
+        <Form layout="vertical" onFinish={submit}>
+          <Form.Item name="login" label="Логин" rules={[{ required: true }]}>
+            <Input autoComplete="username" />
+          </Form.Item>
+          <Form.Item name="password" label="Пароль" rules={[{ required: true }]}>
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={pending}>
+            Войти
+          </Button>
+        </Form>
       </Card>
     </main>
   );
