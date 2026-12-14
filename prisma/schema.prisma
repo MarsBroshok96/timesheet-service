@@ -1,0 +1,170 @@
+// Система списаний трудозатрат Ультиматек — схема БД (SQLite).
+// Канон EPIC #30: параметры с историей хранятся периодами
+// (validFrom…validTo, пустой validTo = действует), текущее значение
+// вычисляется на дату, а не хранится одной строкой.
+//
+// Ограничение SQLite-коннектора Prisma: enum и Decimal не поддерживаются —
+// статусные поля это строки-коды (значения описаны в src/domain),
+// денежные и часовые величины — Float.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- Аутентификация и справочник сотрудников ----------
+
+// Учётная запись для входа. Role.SYSTEM_ADMIN — глобальная роль;
+// «РП» — роль внутри проекта (ProjectParticipation.roleInProject),
+// все прочие пользователи — сотрудники.
+model User {
+  id           Int      @id @default(autoincrement())
+  login        String   @unique
+  passwordHash String // scrypt, формат "scrypt$<salt>$<hash>"
+  role         String   @default("EMPLOYEE") // SYSTEM_ADMIN | EMPLOYEE
+  employee     Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeId   Int?     @unique
+  createdAt    DateTime @default(now())
+  auditLogs    AuditLog[]
+}
+
+model Employee {
+  id                   Int      @id @default(autoincrement())
+  fullName             String
+  position             String
+  active               Boolean  @default(true)
+  user                 User?
+  employmentPeriods    EmployeeEmploymentPeriod[]
+  ratePeriods          EmployeeRatePeriod[]
+  salaryPeriods        EmployeeSalaryPeriod[]
+  projectParticipations ProjectParticipation[]
+  timeEntries          TimeEntry[]
+  createdAt            DateTime @default(now())
+}
+
+// ---------- Периоды (история параметров) ----------
+
+// Тип оформления сотрудника (штат / договор / совместительство / …).
+model EmploymentType {
+  id      Int    @id @default(autoincrement())
+  title   String @unique
+  periods EmployeeEmploymentPeriod[]
+}
+
+model EmployeeEmploymentPeriod {
+  id               Int      @id @default(autoincrement())
+  employeeId       Int
+  employmentTypeId Int
+  validFrom        DateTime
+  validTo          DateTime? // null = действует
+  employee         Employee       @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employmentType   EmploymentType @relation(fields: [employmentTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, validFrom])
+}
+
+// Часовая ставка сотрудника (видна только администратору).
+model EmployeeRatePeriod {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  ratePerHour Float
+  validFrom   DateTime
+  validTo     DateTime?
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, validFrom])
+}
+
+// Оклад сотрудника (виден только администратору).
+model EmployeeSalaryPeriod {
+  id            Int      @id @default(autoincrement())
+  employeeId    Int
+  monthlySalary Float
+  validFrom     DateTime
+  validTo       DateTime?
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, validFrom])
+}
+
+// ---------- Проекты и участие ----------
+
+model Project {
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  isTechnical   Boolean  @default(false) // тех. проекты: отпуск, больничный, простой, неполная ставка
+  archived      Boolean  @default(false)
+  participations ProjectParticipation[]
+  timeEntries   TimeEntry[]
+  createdAt     DateTime @default(now())
+}
+
+// Участие сотрудника в проекте с ролью и сроком (история).
+// roleInProject: «РП», «разработчик», «тестировщик» и т.п.
+model ProjectParticipation {
+  id            Int      @id @default(autoincrement())
+  employeeId    Int
+  projectId     Int
+  roleInProject String
+  validFrom     DateTime
+  validTo       DateTime?
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, projectId, validFrom])
+}
+
+// ---------- Производственный календарь ----------
+
+model CalendarDay {
+  date     DateTime @id // только дата, время 00:00 UTC
+  // WORKDAY | SHORTENED | WEEKEND | HOLIDAY
+  kind     String
+  normHours Int // норма часов по календарю
+}
+
+// ---------- Списания (табель) ----------
+
+// TimeEntry.type: HOURS (часы) | OVERTIME (переработка)
+// TimeEntry.status: DRAFT (черновик) | PENDING (на согласовании) |
+//                   APPROVED (согласовано) | RETURNED (возвращено с причиной)
+// Единица списания: сотрудник + проект + дата + тип.
+// Повтор той же комбинации не создаётся (уник ниже).
+model TimeEntry {
+  id              Int      @id @default(autoincrement())
+  employeeId      Int
+  projectId       Int
+  date            DateTime
+  type            String
+  hours           Float
+  comment         String?
+  status          String   @default("DRAFT")
+  returnedReason  String? // причина возврата, если RETURNED
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  decidedAt       DateTime? // момент согласования / возврата
+  decidedByUserId Int?
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  project         Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, projectId, date, type])
+}
+
+// ---------- Аудит ----------
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  at          DateTime @default(now())
+  userId      Int?
+  action      String // напр. "time_entry.approve"
+  entity      String // имя модели
+  entityId    Int?
+  payloadJson String? // JSON-снимок изменения
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([entity, entityId])
+}
