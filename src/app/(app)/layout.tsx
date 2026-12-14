@@ -37,6 +37,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
             { key: "/cabinet", label: "Личный кабинет" },
             { key: "/pm", label: "Мои проекты" },
             { key: "/pm/team", label: "Табель команды" },
+            { key: "/pm/summary", label: "Сводная" },
           ]
         : [{ key: "/cabinet", label: "Личный кабинет" }];
 
