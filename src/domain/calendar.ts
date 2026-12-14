@@ -1,5 +1,6 @@
 // Доменная логика производственного календаря.
 // Без привязки к интерфейсу и к БД — чистые функции (архитектура EPIC #30).
+// Данные-справочник: prisma/data/calendar-ru-2025-2027.json (isdayoff.ru).
 
 import type { CalendarDayKind } from "./constants";
 
@@ -15,6 +16,12 @@ export const isWorkingDayKind = (kind: CalendarDayKind): boolean =>
 /** Норма часов списания за день: часовая ставка × норма дня. */
 export const normHoursFor = (day: NormDay, ratePerHour: number): number =>
   day.normHours * ratePerHour;
+
+/** Сравнение списанных часов с нормой: меньше / равно / больше. */
+export type HoursCompare = "LESS" | "EQUAL" | "GREATER";
+
+export const compareWithNorm = (norm: number, actual: number): HoursCompare =>
+  actual < norm ? "LESS" : actual > norm ? "GREATER" : "EQUAL";
 
 /**
  * Валидация расхождения (EPIC #30, решение 5):
