@@ -53,7 +53,11 @@ export function SummaryTable({
     ),
     render: (_v: unknown, r: SummaryEmployeeRow) => {
       const cell = r.cells.find((x) => x.date === c.date)!;
-      if (cell.actual === 0) return <Text type="secondary">·</Text>;
+      // Пустой день — точка только вне рабочих дней; на рабочем дне
+      // ноль часов — отклонение «меньше нормы» и подсвечивается.
+      if (cell.actual === 0 && cell.deviation === null) {
+        return <Text type="secondary">·</Text>;
+      }
       // Переработка в выходной — особая метка.
       if (cell.overtime) {
         return (

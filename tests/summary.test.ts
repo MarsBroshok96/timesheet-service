@@ -165,6 +165,20 @@ describe("ST-05: права и недели", () => {
     expect(rowThis.weekTotal).toBeGreaterThan(0);
     expect(rowOther.weekTotal).toBe(0); // той недели списаний нет
   });
+
+  it("рабочий день без списаний (ноль часов) — отклонение «меньше нормы», не пусто", async () => {
+    // Неделя 16–22.11: у дева записей нет. Ноль часов на рабочем дне —
+    // LESS (меньше нормы), выходной — без отклонения.
+    const otherWeek = await run(pm, { monday: "2026-11-16" });
+    const row = otherWeek.find((r) => r.employeeId === devEmployeeId)!;
+    const mon = row.cells.find((c) => c.date === "2026-11-16")!;
+    expect(mon.actual).toBe(0);
+    expect(mon.norm).toBe(8);
+    expect(mon.deviation).toBe("LESS"); // ноль — тоже меньше нормы
+    const sat = row.cells.find((c) => c.date === "2026-11-21")!;
+    expect(sat.deviation).toBeNull(); // выходной — без отклонения
+    expect(sat.overtime).toBe(false);
+  });
 });
 
 process.on("exit", () => {

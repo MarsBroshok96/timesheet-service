@@ -99,13 +99,15 @@ export function CabinetTimesheet({
         <>
           {r.name}{" "}
           {r.isTechnical ? <Tag color="blue">тех.</Tag> : null}{" "}
-          <Button
-            size="small"
-            onClick={() => setBulk(r)}
-            title="Заполнить все рабочие дни недели"
-          >
-            × неделя
-          </Button>
+          {!r.isTechnical && (
+            <Button
+              size="small"
+              onClick={() => setBulk(r)}
+              title="Заполнить все рабочие дни недели"
+            >
+              × неделя
+            </Button>
+          )}
         </>
       ),
     },
@@ -139,6 +141,14 @@ export function CabinetTimesheet({
         }
         if (!d.active) {
           // Выходной/праздничный: только переработка с комментарием.
+          // В тех. проектах переработок не бывает — кнопки нет.
+          if (r.isTechnical) {
+            return (
+              <Text type="secondary" title="Переработка в тех. проектах не фиксируется">
+                {cell ? `${cell.hours}` : "—"}
+              </Text>
+            );
+          }
           return (
             <Button
               size="small"
