@@ -1,27 +1,15 @@
-"use client";
+// Приёмка Д7: главная не заглушка — перекидывает на страницу входа
+// (аноним) или в личный кабинет / панель администратора.
 
-import { Card, Typography } from "antd";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { prisma } from "@/server/db";
+import { currentUser, isAdmin } from "@/server/auth";
+import { SESSION_COOKIE } from "@/server/session-types";
 
-const { Title, Paragraph } = Typography;
-
-export default function HomePage() {
-  return (
-    <main
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-      }}
-    >
-      <Card style={{ maxWidth: 560, width: "100%" }}>
-        <Title level={2}>Списание трудозатрат</Title>
-        <Paragraph>
-          Система списаний трудозатрат Ультиматек. Каркас приложения (задача #1):
-          далее — аутентификация, табель, согласование и выгрузка.
-        </Paragraph>
-      </Card>
-    </main>
-  );
+export default async function RootPage() {
+  const user = await currentUser(prisma, cookies().get(SESSION_COOKIE)?.value);
+  if (!user) redirect("/login");
+  if (isAdmin(user)) redirect("/admin/employees");
+  redirect("/cabinet");
 }

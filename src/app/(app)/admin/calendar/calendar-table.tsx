@@ -5,7 +5,10 @@
 import { useState } from "react";
 import { Alert, Button, Form, InputNumber, Modal, Select, Table, Typography } from "antd";
 import dayjs from "dayjs";
+import "dayjs/locale/ru"; // Д7: русские названия месяцев и дней недели
 import { useRouter } from "next/navigation";
+
+dayjs.locale("ru");
 import { updateCalendarDayAction } from "@/server/actions/admin";
 
 const { Text } = Typography;
